@@ -117,11 +117,11 @@ router.post('/webhook', async (req,res) => {
         });
       }
     } else {
-      const status=payment.status==='rejected'||payment.status==='cancelled'?'failed':'active';
+      const status=payment.status==='rejected'||payment.status==='cancelled'?'failed':payment.status==='refunded'?'refunded':'active';
       await mp.pool.query('UPDATE cardapio_payment_transactions SET status=$2,provider_charge_id=$3,provider_payload=$4::jsonb,updated_at=NOW() WHERE id=$1 AND status<>\'paid\'',
         [row.id,status,String(payment.id),JSON.stringify(payment)]);
       await mp.pool.query('UPDATE cardapio_orders SET payment_status=$2,updated_at=NOW() WHERE id=$1 AND payment_status<>\'paid\'',
-        [row.order_id,status==='failed'?'failed':'pending']);
+        [row.order_id,status==='failed'?'failed':status==='refunded'?'refunded':'pending']);
     }
     return res.status(200).json({success:true});
   } catch(error) {
