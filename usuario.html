@@ -772,7 +772,61 @@
             font-size: 14px;
             border-top: 1px solid #eee;
         }
-    </style>
+    
+        /* Navegação compacta da loja: ícones circulares pequenos e rótulos alinhados */
+        .tabs {
+            display:flex!important;
+            align-items:center!important;
+            gap:6px!important;
+            padding:6px!important;
+            border-radius:16px!important;
+            overflow-x:auto!important;
+            overflow-y:hidden!important;
+            flex-wrap:nowrap!important;
+            scrollbar-width:none;
+        }
+        .tabs::-webkit-scrollbar{display:none}
+        .tabs .tab {
+            flex:0 0 auto!important;
+            min-width:0!important;
+            min-height:42px!important;
+            display:inline-flex!important;
+            align-items:center!important;
+            justify-content:center!important;
+            gap:6px!important;
+            padding:6px 10px!important;
+            border-radius:999px!important;
+            font-size:12px!important;
+            line-height:1.1!important;
+            white-space:nowrap!important;
+        }
+        .tabs .tab::before {
+            content:"";
+            width:27px;
+            height:27px;
+            flex:0 0 27px;
+            display:inline-flex;
+            align-items:center;
+            justify-content:center;
+            border-radius:50%;
+            background:#f1f3f5;
+            color:#344054;
+            font-size:14px;
+            line-height:27px;
+        }
+        .tabs .tab:nth-child(1)::before{content:"👤"}
+        .tabs .tab:nth-child(2)::before{content:"🍽️"}
+        .tabs .tab:nth-child(3)::before{content:"🛒"}
+        .tabs .tab:nth-child(4)::before{content:"💳"}
+        .tabs .tab:nth-child(5)::before{content:"📦"}
+        .tabs .tab:nth-child(6)::before{content:"🕘"}
+        .tabs .tab.active::before{background:#fff;color:#e74c3c}
+        @media(max-width:480px){
+            .tabs{gap:4px!important;padding:5px!important;margin-bottom:12px!important}
+            .tabs .tab{gap:5px!important;padding:5px 8px!important;font-size:11px!important;min-height:38px!important}
+            .tabs .tab::before{width:24px;height:24px;flex-basis:24px;font-size:12px;line-height:24px}
+        }
+</style>
 
 <script src="/delivery-day-ui.js" defer></script>
 </head>
@@ -2487,6 +2541,6 @@
 <!-- Leaflet JS para Mapa -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/system-fee-notice.js" defer></script>
-<script src="/support-widget.js?v=20261203-beto-voice" defer></script>
+<script src="/support-widget.js?v=20261203-beto-fixed" defer></script>
 </body>
 </html>
