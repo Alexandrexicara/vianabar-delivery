@@ -86,6 +86,9 @@ app.get('/creator-woovi.html', creatorAuth.requireCreator, (req, res) => {
   res.sendFile(path.resolve('creator-woovi.html'));
 });
 
+// Atendimento virtual Beto (NVIDIA no servidor; chave nunca vai ao navegador).
+app.use('/api/support-bot', require('./routes/supportBot'));
+
 // Serve static files
 app.use(express.static('.'));
 
