@@ -1399,7 +1399,7 @@
             let savedAddresses = JSON.parse(localStorage.getItem('deliveryAddresses') || '[]');
             address.id = 'addr_' + Date.now();
             const duplicateIndex = savedAddresses.findIndex(item =>
-                String(item.cep || '').replace(/\\D/g, '') === String(address.cep).replace(/\\D/g, '') &&
+                String(item.cep || '').replace(/\D/g, '') === String(address.cep).replace(/\D/g, '') &&
                 String(item.rua || '').trim().toLowerCase() === address.rua.trim().toLowerCase() &&
                 String(item.numero || '').trim().toLowerCase() === address.numero.trim().toLowerCase() &&
                 String(item.bairro || '').trim().toLowerCase() === address.bairro.trim().toLowerCase()
