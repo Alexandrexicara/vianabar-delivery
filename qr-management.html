@@ -1507,7 +1507,7 @@
               @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
             </style></head><body><main class="plaque"><section class="copy"><div class="kicker">Cardápio digital</div><h1>${safeName}</h1><p>Aponte a câmera do celular e confira nosso cardápio.</p><div class="url">${currentUrl.replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]))}</div></section><div class="qr" id="print-qr"></div></main>
             <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
-            <script>const target=${safeUrl};new QRCode(document.getElementById('print-qr'),{text:target,width:420,height:420,colorDark:'#087f5b',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});setTimeout(()=>window.print(),800);<\/script><script src="/support-widget.js?v=20261203-beto-voice" defer></script>
+            <script>const target=${safeUrl};new QRCode(document.getElementById('print-qr'),{text:target,width:420,height:420,colorDark:'#087f5b',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});setTimeout(()=>window.print(),800);<\/script><script src="/support-widget.js?v=20261203-beto-fixed" defer></script>
 </body></html>`;
             printWindow.document.open();
             printWindow.document.write(html);
