@@ -2,9 +2,9 @@
   if (document.getElementById('dd-support-root')) return;
   const API = 'https://vianabar-delivery.onrender.com/api/support-bot';
   const css = document.createElement('style');
-  css.textContent = \`
-  #dd-support-root{position:fixed;right:20px;bottom:18px;z-index:2147483000;font-family:Inter,Arial,sans-serif;color:#20303c}
-  #dd-support-launch{width:116px;height:150px;border:0;background:transparent;padding:0;cursor:pointer;filter:drop-shadow(0 9px 12px #142b3b35);animation:ddFloat 3.2s ease-in-out infinite}
+  css.textContent = `
+  #dd-support-root{position:fixed;right:12px;bottom:12px;z-index:2147483000;font-family:Inter,Arial,sans-serif;color:#20303c}
+  #dd-support-launch{width:66px;height:84px;border:0;background:transparent;padding:0;cursor:pointer;filter:drop-shadow(0 9px 12px #142b3b35);animation:ddFloat 3.2s ease-in-out infinite}
   #dd-support-launch:focus-visible{outline:3px solid #ff8b43;border-radius:24px}
   .dd-bot-svg{width:100%;height:100%;overflow:visible}.dd-bot-arm{transform-box:fill-box;transform-origin:top center}
   #dd-support-launch:hover .dd-arm-right{animation:ddWave .65s ease-in-out infinite alternate}
@@ -30,12 +30,12 @@
   @keyframes ddFloat{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-8px) rotate(1deg)}}
   @keyframes ddWave{from{transform:rotate(-12deg)}to{transform:rotate(24deg)}}@keyframes ddTalk{from{transform:scaleY(.5)}to{transform:scaleY(1.6)}}
   @keyframes ddThink{from{opacity:.45}to{opacity:1}}@keyframes ddPulse{50%{box-shadow:0 0 0 7px #d62f4230}}
-  @media(max-width:600px){#dd-support-root{right:8px;bottom:9px}#dd-support-launch{width:98px;height:130px}#dd-support-panel{right:0;bottom:132px;width:calc(100vw - 16px);height:min(490px,calc(100dvh - 155px))}}
+  @media(max-width:600px){#dd-support-root{right:7px;bottom:8px}#dd-support-launch{width:58px;height:74px}#dd-support-panel{right:0;bottom:132px;width:calc(100vw - 16px);height:min(490px,calc(100dvh - 155px))}}
   @media(prefers-reduced-motion:reduce){#dd-support-launch,.dd-tool-btn{animation:none!important}}
-  \`;
+  `;
   document.head.appendChild(css);
   const root=document.createElement('div');root.id='dd-support-root';
-  root.innerHTML=\`
+  root.innerHTML=`
   <section id="dd-support-panel" aria-label="Atendimento do Delivery Day">
     <header class="dd-chat-head"><div class="dd-head-icon">🍽️</div><div class="dd-head-copy">Beto, seu garçom virtual<small>Estou aqui para ajudar você</small></div><button id="dd-chat-close" aria-label="Fechar">×</button></header>
     <div id="dd-chat-messages" aria-live="polite"><div class="dd-msg bot">Olá! Eu sou o Beto, seu garçom virtual. Pode falar comigo ou escrever sua dúvida. Como posso ajudar?</div></div>
@@ -68,7 +68,7 @@
       <path d="M52 151 L48 164 L63 164 L67 153 M74 153 L78 164 L93 164 L88 151" fill="#e9eff2" stroke="#9eb2bd" stroke-width="3" stroke-linejoin="round"/>
       <path d="M44 164 Q55 159 66 164 L66 170 L42 170Z M74 164 Q85 159 96 164 L98 170 L74 170Z" fill="#263b46"/>
     </svg><div class="dd-bot-shadow"></div>
-  </button>\`;
+  </button>`;
   document.body.appendChild(root);
   const panel=root.querySelector('#dd-support-panel'),launch=root.querySelector('#dd-support-launch'),form=root.querySelector('#dd-chat-form'),input=root.querySelector('#dd-chat-input'),messages=root.querySelector('#dd-chat-messages'),mic=root.querySelector('#dd-chat-mic'),status=root.querySelector('#dd-chat-status');
   const history=[];let recognition=null,listening=false,busy=false;
