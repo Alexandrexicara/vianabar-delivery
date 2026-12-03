@@ -14,8 +14,14 @@ CREATE TABLE IF NOT EXISTS mercadopago_oauth_states (
  state_hash CHAR(64) PRIMARY KEY,
  store_id VARCHAR(120) NOT NULL,
  expires_at TIMESTAMPTZ NOT NULL,
+ code_verifier_ciphertext BYTEA,
+ code_verifier_iv BYTEA,
+ code_verifier_tag BYTEA,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_ciphertext BYTEA;
+ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_iv BYTEA;
+ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_tag BYTEA;
 CREATE INDEX IF NOT EXISTS idx_mercadopago_oauth_states_expiry ON mercadopago_oauth_states(expires_at);
 CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
  event_key VARCHAR(160) PRIMARY KEY,
