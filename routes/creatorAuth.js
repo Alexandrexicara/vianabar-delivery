@@ -26,8 +26,8 @@ router.post('/login',(req,res)=>{
  if(rec.until<=now){rec.count=0;rec.until=now+900000;}
  if(!configured||!process.env.CREATOR_AUTH_SECRET||process.env.CREATOR_AUTH_SECRET.length<32||email!==configured||!verifyPassword(password)){rec.count++;attempts.set(ip,rec);return res.status(401).json({success:false,error:'E-mail ou senha incorretos.'});}
  attempts.delete(ip);const body=Buffer.from(JSON.stringify({role:'creator',sub:configured,exp:Math.floor(now/1000)+SESSION_SECONDS})).toString('base64url');const sig=crypto.createHmac('sha256',process.env.CREATOR_AUTH_SECRET).update(body).digest('base64url');
- res.cookie(COOKIE_NAME,body+'.'+sig,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'strict',path:'/',maxAge:SESSION_SECONDS*1000});return res.json({success:true});
+ res.cookie(COOKIE_NAME,body+'.'+sig,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/',maxAge:SESSION_SECONDS*1000});return res.json({success:true});
 });
 router.get('/session',requireCreator,(req,res)=>{res.set('Cache-Control','no-store');res.json({success:true});});
-router.post('/logout',(req,res)=>{res.clearCookie(COOKIE_NAME,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'strict',path:'/'});res.json({success:true});});
+router.post('/logout',(req,res)=>{res.clearCookie(COOKIE_NAME,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/'});res.json({success:true});});
 module.exports={router,requireCreator};
