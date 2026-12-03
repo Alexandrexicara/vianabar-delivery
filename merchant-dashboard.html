@@ -830,85 +830,41 @@
 
         <!-- Recebimentos e pagamentos do comerciante -->
         <section class="section-card" id="recebimentos-pagamentos" style="margin-bottom:30px;">
-          <div class="section-title">🏦 Configuração bancária — recebimentos e pagamentos</div>
+          <div class="section-title">💳 Recebimentos e pagamentos</div>
           <p style="color:#5f6b76;line-height:1.65;margin-bottom:18px;">
-            Siga as etapas abaixo para solicitar acesso às APIs bancárias. O cadastro no Portal Developers é feito pelo próprio titular da conta. A liberação depende do banco e da cooperativa.
+            Conecte a conta de recebimento do próprio estabelecimento. O cliente paga pelo checkout e o sistema só libera o pedido depois da confirmação oficial do provedor.
           </p>
-
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:22px;">
-            <a href="https://developers.sicoob.com.br/portal/cadastro" target="_blank" rel="noopener noreferrer" class="action-btn success" style="text-decoration:none;justify-content:center;">1. Cadastrar no Sicoob Developers</a>
-            <a href="https://developers.sicoob.com.br/portal/login" target="_blank" rel="noopener noreferrer" class="action-btn" style="text-decoration:none;justify-content:center;">2. Entrar no Portal Developers</a>
-            <a href="https://www.sicoob.com.br/web/sicoob/servicos-empresa/-/asset_publisher/lPNqdz0jZZX1/content/id/166036588" target="_blank" rel="noopener noreferrer" class="action-btn" style="text-decoration:none;justify-content:center;">3. Ver APIs disponíveis no Sicoob</a>
-          </div>
-
           <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:12px;">A. Pessoa Jurídica (PJ) — empresa, MEI ou CNPJ</h3>
-            <ol style="padding-left:22px;line-height:1.75;color:#43505c;">
-              <li>Abra <a href="https://developers.sicoob.com.br/portal/cadastro" target="_blank" rel="noopener noreferrer">Portal Developers — Cadastro</a>.</li>
-              <li>Selecione <strong>Pessoa Jurídica</strong> e preencha os dados solicitados da empresa e do representante legal. Use um e-mail que você consiga acessar.</li>
-              <li>Abra o e-mail enviado pelo Sicoob e conclua a criação da senha. Se já possui cadastro, vá direto para <a href="https://developers.sicoob.com.br/portal/login" target="_blank" rel="noopener noreferrer">Entrar</a>.</li>
-              <li>Dentro do portal, abra <strong>Meus aplicativos</strong> e escolha <strong>Gerar aplicativo</strong>. Leia a mensagem de requisitos e continue.</li>
-              <li>Faça a autenticação solicitada pelo Sicoob como titular/representante autorizado da conta PJ. A confirmação pode exigir o aplicativo Sicoob ou o Sicoobnet Empresarial e segundo fator.</li>
-              <li>Na etapa de informações, dê um nome identificável ao aplicativo, por exemplo <strong>VianaBar Delivery</strong>, descreva que será usado para integração de recebimentos e pagamentos Pix e selecione a conta empresarial correta.</li>
-              <li>Na seleção de APIs, solicite <strong>Pix Recebimentos</strong> e <strong>Pix Pagamentos</strong>, se ambas aparecerem disponíveis para sua conta. Não selecione APIs diferentes como substitutas.</li>
-              <li>Revise os dados e conclua a criação. Anote o <strong>Client ID</strong> e baixe/guarde os certificados e demais credenciais que o próprio portal disponibilizar para a modalidade de integração aprovada.</li>
-              <li>Se o aplicativo aparecer como <strong>Pendente</strong>, o responsável pela conta deve autorizar o uso das APIs no canal bancário indicado pelo Sicoob. Em fluxos PJ documentados pelo Sicoob para parceiros, o caminho informado é App Sicoob/Sicoobnet Empresarial → pesquisa por <strong>Transações Pendentes / Detalhamento</strong> → <strong>Autorização para Uso de APIs</strong>. Confirme o caminho exibido para sua cooperativa.</li>
-              <li>Volte a <strong>Meus aplicativos</strong> e confira se a aplicação foi aprovada/ativada. Se a API não aparecer ou a autorização não chegar, fale com sua cooperativa antes de prosseguir.</li>
-            </ol>
-            <p style="margin-top:12px;padding:12px;background:#fff3cd;color:#765600;border-radius:8px;line-height:1.55;">
-              <strong>Atenção:</strong> o Sicoob informa que a disponibilidade dos produtos deve ser confirmada com a cooperativa. A existência de conta PJ ou de cadastro no portal não garante liberação automática de Pix Pagamentos.
-            </p>
+            <h3 style="color:#2c3e50;margin-bottom:10px;">Mercado Pago — credenciais da própria loja</h3>
+            <p style="color:#5f6b76;line-height:1.6;">Use as credenciais da conta Mercado Pago que receberá os pagamentos dos seus clientes. Não informe sua senha de login. A Public Key e o Access Token são encontrados na <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" rel="noopener noreferrer">área de credenciais do Mercado Pago Developers</a>.</p>
+            <div id="mpConnectionStatus" style="padding:12px;background:#f3f6fa;border-radius:8px;margin:12px 0;color:#43505c;" aria-live="polite">Verificando credenciais...</div>
+            <label for="mpPublicKey" style="display:block;margin:12px 0 6px;font-weight:700;">Public Key</label>
+            <input id="mpPublicKey" type="text" autocomplete="off" spellcheck="false" placeholder="APP_USR-... ou TEST-..." style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <label for="mpAccessToken" style="display:block;margin:12px 0 6px;font-weight:700;">Access Token (secreto)</label>
+            <input id="mpAccessToken" type="password" autocomplete="new-password" spellcheck="false" placeholder="Cole o Access Token da sua conta" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <label for="mpWebhookSecret" style="display:block;margin:12px 0 6px;font-weight:700;">Chave secreta dos Webhooks</label>
+            <input id="mpWebhookSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="Chave secreta da aplicação no Mercado Pago" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:8px;">No Mercado Pago Developers, abra sua aplicação, entre em Webhooks, configure notificações de pagamentos e copie a chave secreta gerada. Use a chave da mesma aplicação das credenciais acima.</p>
+            <button id="saveMpCredentials" type="button" class="action-btn success" style="margin-top:14px;">Validar e salvar credenciais</button>
+            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:10px;">O Delivery Day valida o Access Token, criptografa o Access Token e a chave secreta do webhook no Neon. Nenhum desses segredos é exibido novamente.</p>
           </div>
-
           <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:12px;">B. Pessoa Física (PF) — comerciante sem CNPJ</h3>
-            <ol style="padding-left:22px;line-height:1.75;color:#43505c;">
-              <li>O cadastro de desenvolvedor usa o mesmo endereço: <a href="https://developers.sicoob.com.br/portal/cadastro" target="_blank" rel="noopener noreferrer">Portal Developers — Cadastro</a>.</li>
-              <li>Selecione <strong>Pessoa Física</strong>, preencha seus dados e confirme o e-mail para criar a senha.</li>
-              <li>Entre em <a href="https://developers.sicoob.com.br/portal/login" target="_blank" rel="noopener noreferrer">Portal Developers — Login</a> e verifique se o portal permite gerar aplicativo para sua conta PF.</li>
-              <li>Antes de solicitar ou inserir credenciais, confirme com sua cooperativa se sua conta PF pode usar especificamente as APIs <strong>Pix Recebimentos</strong> e <strong>Pix Pagamentos</strong> em integração direta com um sistema externo.</li>
-              <li>Se as APIs não forem exibidas, não tente contornar a restrição nem use credenciais de outra pessoa. Peça ao Sicoob a confirmação formal da elegibilidade PF e das condições de uso.</li>
-            </ol>
-            <p style="margin-top:12px;padding:12px;background:#fff3cd;color:#765600;border-radius:8px;line-height:1.55;">
-              <strong>Importante:</strong> alguns guias de empresas parceiras descrevem emissão de credencial PF em seus próprios fluxos. Isso não comprova que a integração direta do VianaBar tenha a mesma autorização. A liberação precisa ser confirmada para este projeto.
-            </p>
+            <h3 style="color:#2c3e50;margin-bottom:10px;">Ovi (Woovi) — alternativa</h3>
+            <p style="color:#5f6b76;line-height:1.6;">Se preferir, continue usando sua própria conta Ovi/Woovi. O cadastro e a ativação das credenciais seguem o processo já existente com o administrador da plataforma.</p>
+            <a href="https://woovi.com/" target="_blank" rel="noopener noreferrer" class="action-btn" style="display:inline-flex;text-decoration:none;">Acessar Ovi (Woovi)</a>
           </div>
-
-          <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:12px;">C. Quais dados serão solicitados para conectar a conta?</h3>
-            <p style="color:#5f6b76;line-height:1.6;">Quando a conexão segura estiver habilitada para o seu estabelecimento, os dados técnicos esperados são:</p>
-            <ul style="padding-left:22px;line-height:1.75;color:#43505c;">
-              <li><strong>Client ID:</strong> identificador da aplicação criada no Portal Developers.</li>
-              <li><strong>Client Secret:</strong> somente se o fluxo de autenticação aprovado pelo Sicoob fornecer esse segredo.</li>
-              <li><strong>Certificado digital de cliente:</strong> arquivo/cadeia de certificado exigido pela API, quando aplicável.</li>
-              <li><strong>Chave privada correspondente:</strong> arquivo protegido que acompanha o certificado, quando exigido.</li>
-              <li><strong>Conta/cooperativa vinculada:</strong> referência da conta empresarial autorizada, sem senha bancária.</li>
-              <li><strong>Permissões:</strong> Pix Recebimentos e Pix Pagamentos, com o status de aprovação de cada uma.</li>
-            </ul>
-            <p style="margin-top:12px;padding:12px;background:#f8f9fa;border-radius:8px;color:#43505c;line-height:1.6;">
-              <strong>Onde inserir?</strong> O formulário de credenciais ainda não está habilitado nesta tela. O projeto possui a estrutura de banco para armazenar segredos criptografados, mas ainda não possui autenticação individual de comerciante nem uma rota segura para gravar e recuperar essas credenciais. Não seria seguro exibir campos que enviem segredos sem essa proteção. Não cole aqui Client Secret, certificado, chave privada, senha bancária ou código de autenticação.
-            </p>
+          <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;">
+            <h3 style="color:#2c3e50;margin-bottom:10px;">Provedor de pagamento deste estabelecimento</h3>
+            <label for="paymentProviderChoice" style="display:block;margin:10px 0 7px;font-weight:700;">Escolha como receber pagamentos Pix</label>
+            <select id="paymentProviderChoice" style="width:100%;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:16px;">
+              <option value="mercadopago">Mercado Pago</option>
+              <option value="woovi">Ovi (Woovi)</option>
+            </select>
+            <button id="savePaymentProvider" type="button" class="action-btn success" style="margin-top:12px;">Salvar provedor escolhido</button>
+            <div id="paymentProviderStatus" style="margin-top:10px;color:#5f6b76;" aria-live="polite"></div>
           </div>
-
-          <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:12px;">D. O que acontece depois da conexão?</h3>
-            <ol style="padding-left:22px;line-height:1.75;color:#43505c;">
-              <li>O servidor valida e guarda as credenciais criptografadas vinculadas exclusivamente ao estabelecimento.</li>
-              <li>A integração solicita autorização/token ao Sicoob usando o mecanismo exigido (incluindo certificado/mTLS se exigido).</li>
-              <li>O sistema valida primeiro em homologação, quando o Sicoob disponibilizar esse ambiente.</li>
-              <li>Após aprovação e testes, a conta poderá ser marcada como ativa para os recursos efetivamente liberados.</li>
-              <li>Os repasses Pix de motoboys e da plataforma só serão habilitados após confirmação técnica da API Pix Pagamentos, autorização do titular e testes de segurança. Nenhum repasse será considerado pago sem confirmação bancária.</li>
-            </ol>
-          </div>
-
-          <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:12px;">E. Ovi (Woovi) — cadastro e acesso</h3>
-            <p style="color:#5f6b76;line-height:1.6;margin-bottom:12px;">Para quem optar pela Ovi/Woovi, o cadastro e a validação são feitos no ambiente oficial. A integração técnica com a plataforma precisa ser concluída separadamente; criar a conta não conecta automaticamente o gateway.</p>
-            <a href="https://woovi.com/" target="_blank" rel="noopener noreferrer" class="action-btn success" style="display:inline-flex;text-decoration:none;">Acessar Ovi (Woovi)</a>
-          </div>
-
-          <p style="color:#687582;font-size:.92rem;line-height:1.55;">
-            <strong>Segurança:</strong> nunca informe senha do Sicoobnet, senha do aplicativo, token de segundo fator ou código recebido por SMS/notificação. O VianaBar não deve pedir esses dados. As credenciais técnicas da aplicação devem ser enviadas somente por formulário autenticado e conexão segura, depois que a área de integração estiver habilitada.
+          <p style="color:#687582;font-size:.92rem;line-height:1.55;margin-top:16px;">
+            <strong>Importante:</strong> conectar o checkout habilita recebimento e confirmação automática. Isso não significa que a divisão automática entre comerciante, plataforma e motoboy esteja liberada. Os repasses e eventuais cobranças da plataforma serão tratados em fluxo separado e só serão marcados como pagos após confirmação.
           </p>
         </section>
 
@@ -917,6 +873,80 @@
     </div>
 
     <script>
+        (async function setupPaymentProvider(){
+          const status=document.getElementById('mpConnectionStatus');
+          const choice=document.getElementById('paymentProviderChoice');
+          const save=document.getElementById('savePaymentProvider');
+          const saveStatus=document.getElementById('paymentProviderStatus');
+          const publicKeyInput=document.getElementById('mpPublicKey');
+          const accessTokenInput=document.getElementById('mpAccessToken');
+          const webhookSecretInput=document.getElementById('mpWebhookSecret');
+          const saveCredentials=document.getElementById('saveMpCredentials');
+          let storeId='';
+          let mpConfigured=false;
+          try{
+            const sessionResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
+            if(!sessionResponse.ok) throw new Error('Entre novamente no painel do comerciante.');
+            const session=await sessionResponse.json();
+            storeId=session.merchant.storeId;
+            const settingsResponse=await fetch('/api/merchant-settings/'+encodeURIComponent(storeId),{credentials:'include',cache:'no-store'});
+            const settingsResult=await settingsResponse.json();
+            if(settingsResult.success && settingsResult.settings.paymentProvider) choice.value=settingsResult.settings.paymentProvider;
+            const refreshMpStatus=async()=>{
+              const response=await fetch('/mercadopago/status',{credentials:'include',cache:'no-store'});
+              const result=await response.json();
+              if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível verificar as credenciais.');
+              mpConfigured=Boolean(result.configured && result.publicKeyConfigured && result.webhookSecretConfigured);
+              status.textContent=mpConfigured
+                ? 'Mercado Pago validado e cadastrado nesta loja. Conta: '+result.providerUserId+'.'
+                : 'Nenhuma credencial Mercado Pago cadastrada nesta loja.';
+              return result;
+            };
+            await refreshMpStatus();
+            saveCredentials.addEventListener('click',async()=>{
+              const publicKey=publicKeyInput.value.trim();
+              const accessToken=accessTokenInput.value.trim();
+              const webhookSecret=webhookSecretInput.value.trim();
+              if(!publicKey||!accessToken||!webhookSecret){status.textContent='Preencha a Public Key, o Access Token e a chave secreta dos Webhooks.';return;}
+              saveCredentials.disabled=true;status.textContent='Validando no Mercado Pago...';
+              try{
+                const response=await fetch('/mercadopago/credentials',{
+                  method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({publicKey,accessToken,webhookSecret})
+                });
+                const result=await response.json();
+                if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível salvar as credenciais.');
+                accessTokenInput.value='';
+                webhookSecretInput.value='';
+                mpConfigured=true;
+                status.textContent='Credenciais verificadas e salvas. Conta Mercado Pago: '+result.account.userId+'.';
+              }catch(error){status.textContent=error.message;}
+              finally{saveCredentials.disabled=false;}
+            });
+            save.addEventListener('click',async()=>{
+              if(choice.value==='mercadopago'&&!mpConfigured){
+                saveStatus.textContent='Antes de ativar o Mercado Pago, informe e valide a Public Key e o Access Token desta loja.';
+                return;
+              }
+              save.disabled=true;saveStatus.textContent='Salvando...';
+              try{
+                const response=await fetch('/api/merchant-settings/'+encodeURIComponent(storeId),{
+                  method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({settings:{paymentProvider:choice.value}})
+                });
+                const result=await response.json();
+                if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível salvar.');
+                saveStatus.textContent='Provedor salvo. Novos pedidos Pix usarão '+(choice.value==='mercadopago'?'Mercado Pago':'Ovi (Woovi)')+'.';
+              }catch(error){saveStatus.textContent=error.message;}
+              finally{save.disabled=false;}
+            });
+          }catch(error){
+            status.textContent=error.message;
+            save.disabled=true;
+            saveCredentials.disabled=true;
+          }
+        })();
+
         // Variáveis globais
         let orders = [];
         let withdrawals = [];

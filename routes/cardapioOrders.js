@@ -3,6 +3,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const woovi = require('../services/wooviService');
+const mercadoPago = require('../services/mercadoPagoService');
 const orderEvents = require('../services/orderEvents');
 const { requireMerchant } = require('./merchantAuth');
 
@@ -85,6 +86,7 @@ router.post('/', async (req, res) => {
 
   const client = await pool.connect();
   let order;
+  let selectedPaymentProvider = null;
   try {
     const ids = Array.from(quantities.keys());
     const products = await client.query(
@@ -130,16 +132,18 @@ router.post('/', async (req, res) => {
         "SELECT settings->>'paymentProvider' AS provider FROM merchant_settings WHERE store_id=$1",
         [storeId]
       );
-      const selectedProvider = providerConfig.rows[0]?.provider || null;
-      if (selectedProvider === 'sicoob') {
-        return res.status(409).json({ success:false, code:'PAYMENT_PROVIDER_NOT_READY', provider:'sicoob', error:'Este estabelecimento selecionou Cicobi/Sicoob, mas ainda não concluiu a configuração das credenciais e a ativação do checkout Pix. Escolha outra forma de pagamento ou entre em contato com o comerciante.' });
+      selectedPaymentProvider = providerConfig.rows[0]?.provider || 'woovi';
+      if (!['woovi','mercadopago'].includes(selectedPaymentProvider)) {
+        return res.status(409).json({ success:false, code:'PAYMENT_PROVIDER_UNSUPPORTED', provider:selectedPaymentProvider, error:'O meio de pagamento deste estabelecimento ainda não está disponível.' });
       }
-      if (selectedProvider && selectedProvider !== 'woovi') {
-        return res.status(409).json({ success:false, code:'PAYMENT_PROVIDER_UNSUPPORTED', provider:selectedProvider, error:'O provedor de pagamento selecionado pelo estabelecimento ainda não está disponível para cobranças online. O pagamento não foi realizado.' });
-      }
-      const account = await woovi.getMerchantAccount(storeId);
-      if (!account || account.status !== 'active' || !account.webhook_registered) {
-        return res.status(409).json({ success:false, code:'MERCHANT_PAYMENT_NOT_CONFIGURED', provider:'woovi', error:'Este comerciante ainda não cadastrou e ativou as credenciais de pagamento da Ovi. Nenhuma cobrança foi criada e nenhum pagamento foi confirmado. Escolha outra forma de pagamento ou entre em contato com o estabelecimento.' });
+      if (selectedPaymentProvider === 'mercadopago') {
+        const account = await mercadoPago.getAccount(storeId);
+        if (!account) return res.status(409).json({success:false,code:'MERCHANT_PAYMENT_NOT_CONFIGURED',provider:'mercadopago',error:'Este comerciante ainda não conectou sua conta Mercado Pago. Nenhuma cobrança foi criada.'});
+      } else {
+        const account = await woovi.getMerchantAccount(storeId);
+        if (!account || account.status !== 'active' || !account.webhook_registered) {
+          return res.status(409).json({ success:false, code:'MERCHANT_PAYMENT_NOT_CONFIGURED', provider:'woovi', error:'Este comerciante ainda não cadastrou e ativou as credenciais de pagamento da Ovi. Nenhuma cobrança foi criada e nenhum pagamento foi confirmado.' });
+        }
       }
     }
 
@@ -148,7 +152,7 @@ router.post('/', async (req, res) => {
       `INSERT INTO cardapio_orders
        (id,store_id,customer_name,customer_phone,table_number,observations,subtotal_cents,total_cents,status,payment_method,payment_status,provider,order_type,delivery_fee_cents,platform_fee_cents,delivery_data)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11,$12,$13,$14,$15::jsonb)`,
-      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,paymentMethod==='pix'?'woovi':null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(deliveryDetails || {})]
+      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,paymentMethod==='pix'?selectedPaymentProvider:null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(deliveryDetails || {})]
     );
     for (const item of items) {
       await client.query(
@@ -173,26 +177,40 @@ router.post('/', async (req, res) => {
       await pool.query(
         `INSERT INTO cardapio_payment_transactions
          (order_id,store_id,provider,correlation_id,amount_cents,status)
-         VALUES($1,$2,'woovi',$1,$3,'pending')`,
-        [orderId,storeId,amountCents]
+         VALUES($1,$2,$3,$1,$4,'pending')`,
+        [orderId,storeId,selectedPaymentProvider,amountCents]
       );
-      const charge = await woovi.createCharge({
-        storeId, orderId, amountCents,
-        comment: 'Pedido da mesa ' + tableNumber
-      });
-      await pool.query(
-        `UPDATE cardapio_payment_transactions
-         SET provider_charge_id=$2,status='active',br_code=$3,qr_code_image=$4,
-             payment_link_url=$5,provider_payload=$6::jsonb,updated_at=NOW()
-         WHERE order_id=$1`,
-        [orderId,charge.providerChargeId,charge.brCode,charge.qrCodeImage,
-          charge.paymentLinkUrl,JSON.stringify(charge.payload)]
-      );
-      payment = {
-        provider: 'woovi', status: charge.status, brCode: charge.brCode,
-        qrCodeImage: charge.qrCodeImage, paymentLinkUrl: charge.paymentLinkUrl,
-        expiresAt: charge.expiresAt, amount: order.total
-      };
+      if (selectedPaymentProvider === 'mercadopago') {
+        const checkout = await mercadoPago.createPreference({
+          storeId, orderId, amountCents,
+          description: 'Pedido ' + orderId + ' - ' + customerName
+        });
+        await pool.query(
+          `UPDATE cardapio_payment_transactions
+           SET provider_charge_id=$2,status='active',payment_link_url=$3,provider_payload=$4::jsonb,updated_at=NOW()
+           WHERE order_id=$1`,
+          [orderId,checkout.preferenceId,checkout.paymentLinkUrl,JSON.stringify(checkout.payload)]
+        );
+        payment = {provider:'mercadopago',status:'pending',paymentLinkUrl:checkout.paymentLinkUrl,amount:order.total};
+      } else {
+        const charge = await woovi.createCharge({
+          storeId, orderId, amountCents,
+          comment: 'Pedido da mesa ' + tableNumber
+        });
+        await pool.query(
+          `UPDATE cardapio_payment_transactions
+           SET provider_charge_id=$2,status='active',br_code=$3,qr_code_image=$4,
+               payment_link_url=$5,provider_payload=$6::jsonb,updated_at=NOW()
+           WHERE order_id=$1`,
+          [orderId,charge.providerChargeId,charge.brCode,charge.qrCodeImage,
+            charge.paymentLinkUrl,JSON.stringify(charge.payload)]
+        );
+        payment = {
+          provider: 'woovi', status: charge.status, brCode: charge.brCode,
+          qrCodeImage: charge.qrCodeImage, paymentLinkUrl: charge.paymentLinkUrl,
+          expiresAt: charge.expiresAt, amount: order.total
+        };
+      }
     } catch (error) {
       await pool.query(
         `UPDATE cardapio_orders SET payment_status='failed',updated_at=NOW() WHERE id=$1`,
@@ -202,8 +220,8 @@ router.post('/', async (req, res) => {
         `UPDATE cardapio_payment_transactions SET status='failed',updated_at=NOW() WHERE order_id=$1 AND status<>'paid'`,
         [orderId]
       ).catch(() => {});
-      console.error('[CARDAPIO-ORDERS] Falha ao criar cobrança Ovi:', error.message);
-      return res.status(502).json({ success: false, orderId, error: 'Pedido registrado, mas a Ovi não concluiu a cobrança. Não tente pagar por outra chave. Chame o garçom ou tente novamente com o estabelecimento.' });
+      console.error('[CARDAPIO-ORDERS] Falha ao criar cobrança:', error.message);
+      return res.status(502).json({ success: false, orderId, error: 'Pedido registrado, mas o provedor não concluiu a cobrança. Nenhum pagamento foi confirmado. Tente novamente ou fale com o estabelecimento.' });
     }
   }
 
