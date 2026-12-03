@@ -41,7 +41,7 @@ router.get('/connect', requireMerchant, async (req,res) => {
 });
 
 router.get('/oauth/callback', async (req,res) => {
-  const frontendBase=String(process.env.MERCADOPAGO_FRONTEND_URL||'https://delivery-day.netlify.app').trim().replace(/\\/$/,'');
+  const frontendBase=String(process.env.MERCADOPAGO_FRONTEND_URL||'https://delivery-day.netlify.app').trim().replace(/\/+$/,'');
   const dashboardUrl=frontendBase+'/merchant-dashboard.html';
   const fail=dashboardUrl+'?mercadopago=error#recebimentos-pagamentos';
   try {
