@@ -41,7 +41,9 @@ router.get('/connect', requireMerchant, async (req,res) => {
 });
 
 router.get('/oauth/callback', async (req,res) => {
-  const fail='/merchant-dashboard.html?mercadopago=error#recebimentos-pagamentos';
+  const frontendBase=String(process.env.MERCADOPAGO_FRONTEND_URL||'https://delivery-day.netlify.app').trim().replace(/\\/$/,'');
+  const dashboardUrl=frontendBase+'/merchant-dashboard.html';
+  const fail=dashboardUrl+'?mercadopago=error#recebimentos-pagamentos';
   try {
     if(req.query.error) return res.redirect(fail);
     const code=String(req.query.code||'');
@@ -61,7 +63,7 @@ router.get('/oauth/callback', async (req,res) => {
     }
     const token=await mp.exchangeToken(tokenRequest);
     await mp.saveAccount(stateRow.store_id,token);
-    return res.redirect('/merchant-dashboard.html?mercadopago=connected#recebimentos-pagamentos');
+    return res.redirect(dashboardUrl+'?mercadopago=connected#recebimentos-pagamentos');
   } catch(error) {
     console.error('[MERCADOPAGO] Callback OAuth:',error.response?.data||error.message);
     return res.redirect(fail);
