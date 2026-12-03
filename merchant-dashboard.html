@@ -842,8 +842,11 @@
             <input id="mpPublicKey" type="text" autocomplete="off" spellcheck="false" placeholder="APP_USR-... ou TEST-..." style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
             <label for="mpAccessToken" style="display:block;margin:12px 0 6px;font-weight:700;">Access Token (secreto)</label>
             <input id="mpAccessToken" type="password" autocomplete="new-password" spellcheck="false" placeholder="Cole o Access Token da sua conta" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <label for="mpWebhookSecret" style="display:block;margin:12px 0 6px;font-weight:700;">Chave secreta dos Webhooks</label>
+            <input id="mpWebhookSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="Chave secreta da aplicação no Mercado Pago" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:8px;">No Mercado Pago Developers, abra sua aplicação, entre em Webhooks, configure notificações de pagamentos e copie a chave secreta gerada. Use a chave da mesma aplicação das credenciais acima.</p>
             <button id="saveMpCredentials" type="button" class="action-btn success" style="margin-top:14px;">Validar e salvar credenciais</button>
-            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:10px;">O Delivery Day valida o Access Token diretamente no Mercado Pago e guarda o token criptografado no banco de dados. Ele não é exibido novamente nem enviado ao navegador após salvar.</p>
+            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:10px;">O Delivery Day valida o Access Token, criptografa o Access Token e a chave secreta do webhook no Neon. Nenhum desses segredos é exibido novamente.</p>
           </div>
           <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
             <h3 style="color:#2c3e50;margin-bottom:10px;">Ovi (Woovi) — alternativa</h3>
@@ -877,6 +880,7 @@
           const saveStatus=document.getElementById('paymentProviderStatus');
           const publicKeyInput=document.getElementById('mpPublicKey');
           const accessTokenInput=document.getElementById('mpAccessToken');
+          const webhookSecretInput=document.getElementById('mpWebhookSecret');
           const saveCredentials=document.getElementById('saveMpCredentials');
           let storeId='';
           let mpConfigured=false;
@@ -892,7 +896,7 @@
               const response=await fetch('/mercadopago/status',{credentials:'include',cache:'no-store'});
               const result=await response.json();
               if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível verificar as credenciais.');
-              mpConfigured=Boolean(result.configured);
+              mpConfigured=Boolean(result.configured && result.publicKeyConfigured && result.webhookSecretConfigured);
               status.textContent=mpConfigured
                 ? 'Mercado Pago validado e cadastrado nesta loja. Conta: '+result.providerUserId+'.'
                 : 'Nenhuma credencial Mercado Pago cadastrada nesta loja.';
@@ -902,16 +906,18 @@
             saveCredentials.addEventListener('click',async()=>{
               const publicKey=publicKeyInput.value.trim();
               const accessToken=accessTokenInput.value.trim();
-              if(!publicKey||!accessToken){status.textContent='Preencha a Public Key e o Access Token.';return;}
+              const webhookSecret=webhookSecretInput.value.trim();
+              if(!publicKey||!accessToken||!webhookSecret){status.textContent='Preencha a Public Key, o Access Token e a chave secreta dos Webhooks.';return;}
               saveCredentials.disabled=true;status.textContent='Validando no Mercado Pago...';
               try{
                 const response=await fetch('/mercadopago/credentials',{
                   method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
-                  body:JSON.stringify({publicKey,accessToken})
+                  body:JSON.stringify({publicKey,accessToken,webhookSecret})
                 });
                 const result=await response.json();
                 if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível salvar as credenciais.');
                 accessTokenInput.value='';
+                webhookSecretInput.value='';
                 mpConfigured=true;
                 status.textContent='Credenciais verificadas e salvas. Conta Mercado Pago: '+result.account.userId+'.';
               }catch(error){status.textContent=error.message;}
