@@ -22,3 +22,9 @@
   status = 200
   force = true
 
+
+[[redirects]]
+  from = "/mercadopago/*"
+  to = "https://vianabar-delivery.onrender.com/mercadopago/:splat"
+  status = 200
+  force = true
