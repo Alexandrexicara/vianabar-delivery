@@ -3,7 +3,7 @@
 ## Como funciona
 
 - Cada comerciante usa a própria conta Mercado Pago, PF ou PJ, para receber os pagamentos dos clientes.
-- No painel da própria loja, o comerciante informa a Public Key, o Access Token e a chave secreta dos Webhooks gerados para sua aplicação no Mercado Pago Developers.
+- No cadastro inicial da loja, o comerciante informa a Public Key, o Access Token e a chave secreta dos Webhooks da própria aplicação. Também pode atualizar essas credenciais depois no painel da loja.
 - O backend valida o Access Token chamando a API oficial /users/me e confirma qual conta é a titular.
 - O Access Token e segredo de Webhooks são criptografados com AES-256-GCM e salvos no Neon, vinculado ao store_id. A Public Key é armazenada junto da mesma loja.
 - O comerciante não informa senha de login do Mercado Pago e não precisa usar uma conta da plataforma.
