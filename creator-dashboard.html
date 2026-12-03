@@ -2379,8 +2379,9 @@
             }
         }
 
-        // Carrega a taxa persistida no servidor. Se ainda não existir, migra o valor
-        // já configurado no painel antigo (localStorage) para a configuração global.
+        // Consulta a taxa sem tentar gravar automaticamente durante a abertura do painel.
+        // Se ainda não houver valor no servidor, apenas recupera o valor local; a gravação
+        // acontece exclusivamente quando o criador clicar em Salvar, com sessão autenticada.
         async function carregarTaxaPorProduto() {
             const taxaInput = document.getElementById('taxaPorProduto');
             try {
@@ -2395,18 +2396,11 @@
                 const legacy = localStorage.getItem('taxaPorProdutoGlobal');
                 const initialFee = legacy !== null && Number.isFinite(Number(legacy)) ? Number(legacy) : Number(taxaInput.value || 0);
                 taxaInput.value = initialFee.toFixed(2);
-                const saveResponse = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {
-                    method:'PUT', credentials:'include',
-                    headers:{'Content-Type':'application/json'},
-                    body:JSON.stringify({feeCents:Math.round(initialFee * 100)})
-                });
-                const saved = await saveResponse.json();
-                if (!saveResponse.ok || !saved.success) throw new Error(saved.error || 'Falha ao migrar taxa configurada.');
-                localStorage.setItem('taxaPorProdutoGlobal', (Number(saved.feeCents) / 100).toFixed(2));
-                console.log('[CREATOR] Taxa antiga migrada para taxa fixa por pedido:', saved.feeCents);
+                taxaInput.title = 'Valor local recuperado. Clique em Salvar para gravar no servidor.';
+                console.log('[CREATOR] Taxa ainda não cadastrada no servidor; valor local preservado.');
             } catch (error) {
                 console.error('[CREATOR] Erro ao carregar taxa da plataforma:', error);
-                taxaInput.title = 'Não foi possível sincronizar com o servidor. Salve novamente para aplicar aos pedidos.';
+                taxaInput.title = 'Não foi possível sincronizar com o servidor. Entre novamente no painel e tente salvar.';
             }
         }
 
