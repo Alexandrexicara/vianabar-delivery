@@ -153,23 +153,22 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
   if (!url || !/^https:\/\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido para as credenciais informadas.');
   return { preferenceId:String(response.data.id),paymentLinkUrl:url,sandboxPaymentLinkUrl:response.data.sandbox_init_point||null,payload:response.data };
 }
-async function tokenForSeller(sellerId) {
+async function tokensForSeller(sellerId) {
   await ensureSchema();
   const result = await pool.query(
     `SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag,
        webhook_secret_ciphertext,webhook_secret_iv,webhook_secret_tag
      FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'
-     ORDER BY updated_at DESC LIMIT 1`,
+     ORDER BY updated_at DESC`,
     [String(sellerId || '')]
   );
-  if (!result.rowCount) throw new Error('Conta vendedora não cadastrada no Delivery Day.');
-  const account = result.rows[0];
-  return {
+  return result.rows.map(account => ({
     storeId:account.store_id,
     token:openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag),
     webhookSecret:openSecret(account.webhook_secret_ciphertext,account.webhook_secret_iv,account.webhook_secret_tag)
-  };
+  }));
 }
+
 async function fetchPayment(paymentId, token) {
   const response = await axios.get(API + '/v1/payments/' + encodeURIComponent(paymentId),{
     timeout:15000,headers:{Authorization:'Bearer '+token}
@@ -189,4 +188,4 @@ function verifyWebhookSignature(req, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokenForSeller,fetchPayment,verifyWebhookSignature };
+module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokensForSeller,fetchPayment,verifyWebhookSignature };
