@@ -12,7 +12,7 @@ const API = 'https://api.mercadopago.com';
 let schemaPromise;
 
 async function ensureSchema() {
-  if (!schemaPromise) schemaPromise = pool.query(\`
+  if (!schemaPromise) schemaPromise = pool.query(`
     CREATE TABLE IF NOT EXISTS mercadopago_merchant_accounts (
       store_id VARCHAR(120) PRIMARY KEY,
       provider_user_id VARCHAR(80) NOT NULL,
@@ -42,7 +42,7 @@ async function ensureSchema() {
       received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_mp_accounts_provider_user ON mercadopago_merchant_accounts(provider_user_id);
-  \`).catch(error => { schemaPromise = null; throw error; });
+  `).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
 
@@ -81,7 +81,7 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
   if (!userId) throw new Error('O Mercado Pago não identificou a conta vinculada ao Access Token.');
   const encrypted = seal(accessToken);
   await pool.query(
-    \`INSERT INTO mercadopago_merchant_accounts
+    `INSERT INTO mercadopago_merchant_accounts
       (store_id,provider_user_id,public_key,access_token_ciphertext,access_token_iv,access_token_tag,status,updated_at)
      VALUES($1,$2,$3,$4,$5,$6,'active',NOW())
      ON CONFLICT(store_id) DO UPDATE SET
@@ -89,7 +89,7 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
        access_token_ciphertext=EXCLUDED.access_token_ciphertext,
        access_token_iv=EXCLUDED.access_token_iv, access_token_tag=EXCLUDED.access_token_tag,
        refresh_token_ciphertext=NULL,refresh_token_iv=NULL,refresh_token_tag=NULL,
-       expires_at=NULL,status='active',last_error=NULL,updated_at=NOW()\`,
+       expires_at=NULL,status='active',last_error=NULL,updated_at=NOW()`,
     [storeId,userId,publicKey,encrypted.data,encrypted.iv,encrypted.tag]
   );
   return { userId, nickname: String(response.data.nickname || '') };
@@ -97,8 +97,8 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
 async function getAccount(storeId) {
   await ensureSchema();
   const result = await pool.query(
-    \`SELECT store_id,provider_user_id,public_key,status,updated_at
-     FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'\`,
+    `SELECT store_id,provider_user_id,public_key,status,updated_at
+     FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'`,
     [storeId]
   );
   return result.rows[0] || null;
@@ -106,7 +106,7 @@ async function getAccount(storeId) {
 async function accessTokenForStore(storeId) {
   await ensureSchema();
   const result = await pool.query(
-    \`SELECT * FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'\`,
+    `SELECT * FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'`,
     [storeId]
   );
   const account = result.rows[0];
@@ -138,9 +138,9 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
 async function tokenForSeller(sellerId) {
   await ensureSchema();
   const result = await pool.query(
-    \`SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag
+    `SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag
      FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'
-     ORDER BY updated_at DESC LIMIT 1\`,
+     ORDER BY updated_at DESC LIMIT 1`,
     [String(sellerId || '')]
   );
   if (!result.rowCount) throw new Error('Conta vendedora não cadastrada no Delivery Day.');
