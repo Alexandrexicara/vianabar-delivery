@@ -83,14 +83,16 @@ router.put('/:storeId', requireMerchantAdmin, async (req, res) => {
     }
     const allowed = [
       'establishmentName','establishmentTagline','establishmentAddress','establishmentPhone',
-      'establishmentHours','primaryColor','secondaryColor','facebook','instagram','whatsapp',
+      'establishmentHours','primaryColor','secondaryColor','facebook','instagram','whatsapp','paymentProvider',
       'logo','background','establishmentLocation','deliveryEnabled','deliveryOpeningTime','deliveryClosingTime'
     ];
     const safeSettings = {};
     for (const key of allowed) {
       if (!Object.prototype.hasOwnProperty.call(settings, key)) continue;
       const value = settings[key];
-      if (key === 'deliveryEnabled' && typeof value === 'boolean') {
+      if (key === 'paymentProvider' && ['mercadopago','woovi'].includes(String(value))) {
+        safeSettings[key] = String(value);
+      } else if (key === 'deliveryEnabled' && typeof value === 'boolean') {
         safeSettings[key] = value;
       } else if (['deliveryOpeningTime','deliveryClosingTime'].includes(key) && typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
         safeSettings[key] = value;
