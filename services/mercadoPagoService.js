@@ -74,6 +74,9 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
   await ensureSchema();
   const publicKey = validCredential(publicKeyInput, 'Public Key');
   const accessToken = validCredential(accessTokenInput, 'Access Token');
+  if (publicKey.split('-')[0] !== accessToken.split('-')[0]) {
+    throw new Error('Public Key e Access Token precisam ser da mesma modalidade: ambas de teste ou ambas de produção.');
+  }
   const response = await axios.get(API + '/users/me', {
     timeout: 15000, headers: { Authorization: 'Bearer ' + accessToken }
   });
