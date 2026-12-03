@@ -22,6 +22,7 @@ Configurar no serviço backend:
 - `MERCADOPAGO_PKCE_ENABLED`: `true` somente depois de habilitar PKCE nas configurações da aplicação Mercado Pago; o padrão é desativado.
 - `PUBLIC_API_URL`: `https://vianabar-delivery.onrender.com` (opcional; esse é o padrão).
 - `MERCADOPAGO_BACK_URL`: URL HTTPS do frontend para retorno do checkout (opcional; padrão `https://delivery-day.netlify.app/`).
+- `MERCADOPAGO_FRONTEND_URL`: URL base do frontend para retornar o comerciante após autorizar (opcional; padrão `https://delivery-day.netlify.app`).
 - `PAYMENT_CREDENTIALS_ENCRYPTION_KEY`: chave de 32 bytes já usada para cifrar credenciais de pagamento; deve permanecer estável.
 
 ## Configuração no painel Mercado Pago
@@ -30,8 +31,9 @@ Configurar no serviço backend:
 2. Habilitar OAuth e cadastrar exatamente a URL de retorno indicada acima. Para proteção adicional, habilitar também PKCE (S256) na aplicação e definir `MERCADOPAGO_PKCE_ENABLED=true` no Render; o verificador é armazenado cifrado e usado uma única vez no callback.
 3. Configurar Webhooks para eventos de pagamento, apontando para `https://vianabar-delivery.onrender.com/mercadopago/webhook`.
 4. Copiar a chave secreta dos Webhooks para `MERCADOPAGO_WEBHOOK_SECRET`.
-5. Configurar as quatro variáveis principais no Render e fazer novo deploy.
-6. O comerciante entra no painel do estabelecimento, escolhe Mercado Pago e clica em “Conectar minha conta Mercado Pago”. A autorização acontece no domínio oficial do Mercado Pago.
+5. Configurar as credenciais da aplicação no Render, manter `PAYMENT_CREDENTIALS_ENCRYPTION_KEY` estável e definir `MERCADOPAGO_FRONTEND_URL=https://delivery-day.netlify.app`. Se PKCE estiver habilitado no painel, também definir `MERCADOPAGO_PKCE_ENABLED=true`.
+6. Fazer o deploy do backend e aguardar a inicialização.
+7. O comerciante entra no painel do estabelecimento, escolhe Mercado Pago e clica em “Conectar minha conta Mercado Pago”. A autorização acontece no domínio oficial do Mercado Pago.
 
 ## Limites importantes
 
