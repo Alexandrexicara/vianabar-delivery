@@ -18,10 +18,11 @@ router.post('/credentials', requireMerchant, async (req, res) => {
   try {
     const publicKey = String(req.body?.publicKey || '').trim();
     const accessToken = String(req.body?.accessToken || '').trim();
-    if (!publicKey || !accessToken) {
-      return res.status(400).json({ success: false, error: 'Informe a Public Key e o Access Token da própria conta Mercado Pago.' });
+    const webhookSecret = String(req.body?.webhookSecret || '').trim();
+    if (!publicKey || !accessToken || !webhookSecret) {
+      return res.status(400).json({ success: false, error: 'Informe a Public Key, o Access Token e a chave secreta de Webhooks da própria aplicação Mercado Pago.' });
     }
-    const account = await mp.verifyAndSaveCredentials(req.merchant.storeId, publicKey, accessToken);
+    const account = await mp.verifyAndSaveCredentials(req.merchant.storeId, publicKey, accessToken, webhookSecret);
     res.set('Cache-Control', 'no-store');
     return res.json({
       success: true,
@@ -50,6 +51,7 @@ router.get('/status', requireMerchant, async (req, res) => {
       status: account?.status || 'not_connected',
       connectedAt: account?.updated_at || null,
       publicKeyConfigured: Boolean(account?.public_key),
+      webhookSecretConfigured: Boolean(account?.webhook_secret_ciphertext),
       providerUserId: account?.provider_user_id || null,
       provider: 'mercadopago'
     });
@@ -61,11 +63,15 @@ router.get('/status', requireMerchant, async (req, res) => {
 
 router.post('/webhook', async (req, res) => {
   try {
-    const paymentId = String(req.body?.data?.id || req.query['data.id'] || '').trim();
+    const paymentId = String(req.query['data.id'] || req.body?.data?.id || '').trim();
     const sellerId = String(req.body?.user_id || req.query.user_id || '').trim();
     if (!paymentId || !sellerId) return res.status(200).json({ success: true, ignored: true });
     // A notificação é tratada como aviso: a confirmação vem da consulta autenticada à API do Mercado Pago.
     const seller = await mp.tokenForSeller(sellerId);
+    if (!mp.verifyWebhookSignature(req, seller.webhookSecret)) {
+      console.warn('[MERCADOPAGO-WEBHOOK] Assinatura do comerciante inválida.');
+      return res.status(401).json({ success: false, error: 'Assinatura do webhook inválida.' });
+    }
     const payment = await mp.fetchPayment(paymentId, seller.token);
     if (String(payment.collector_id || '') !== sellerId) {
       console.warn('[MERCADOPAGO-WEBHOOK] Recebedor não corresponde à conta cadastrada.');
