@@ -11,6 +11,30 @@ const pool = new Pool({
 });
 const API = 'https://api.mercadopago.com';
 
+let schemaPromise;
+async function ensureSchema() {
+  if (!schemaPromise) schemaPromise = pool.query(`
+    CREATE TABLE IF NOT EXISTS mercadopago_merchant_accounts (
+      store_id VARCHAR(120) PRIMARY KEY, provider_user_id VARCHAR(80) NOT NULL UNIQUE, public_key TEXT,
+      access_token_ciphertext BYTEA NOT NULL, access_token_iv BYTEA NOT NULL, access_token_tag BYTEA NOT NULL,
+      refresh_token_ciphertext BYTEA NOT NULL, refresh_token_iv BYTEA NOT NULL, refresh_token_tag BYTEA NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK(status IN ('active','error','disconnected')),
+      last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS mercadopago_oauth_states (
+      state_hash CHAR(64) PRIMARY KEY, store_id VARCHAR(120) NOT NULL, expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_mercadopago_oauth_states_expiry ON mercadopago_oauth_states(expires_at);
+    CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
+      event_key VARCHAR(160) PRIMARY KEY, payment_id VARCHAR(80) NOT NULL,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).catch(error => { schemaPromise=null; throw error; });
+  return schemaPromise;
+}
+
+
 function key() {
   const raw = String(process.env.PAYMENT_CREDENTIALS_ENCRYPTION_KEY || '');
   const value = /^[a-f0-9]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
@@ -43,6 +67,7 @@ async function exchangeToken(body) {
   return response.data;
 }
 async function saveAccount(storeId, token) {
+  await ensureSchema();
   if (!token.access_token || !token.refresh_token || !token.user_id) throw new Error('O Mercado Pago não retornou os dados obrigatórios de autorização.');
   const access = seal(token.access_token);
   const refresh = seal(token.refresh_token);
@@ -63,6 +88,7 @@ async function saveAccount(storeId, token) {
   );
 }
 async function getAccount(storeId) {
+  await ensureSchema();
   const result = await pool.query('SELECT * FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status=\'active\'', [storeId]);
   return result.rows[0] || null;
 }
@@ -85,6 +111,7 @@ async function accessTokenForStore(storeId) {
   }
 }
 async function createPreference({ storeId, orderId, amountCents, description }) {
+  await ensureSchema();
   const { token } = await accessTokenForStore(storeId);
   const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\/$/,'');
   const body = {
@@ -121,6 +148,7 @@ function verifyWebhook(req) {
   return { paymentId:String(req.body?.data?.id || req.query['data.id']), sellerId:String(req.body?.user_id || '') };
 }
 async function tokenForSeller(sellerId) {
+  await ensureSchema();
   const result = await pool.query("SELECT store_id FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'",[sellerId]);
   if (!result.rowCount) throw new Error('Conta vendedora não localizada para o webhook.');
   const storeId=result.rows[0].store_id;
@@ -132,5 +160,5 @@ async function fetchPayment(paymentId, token) {
   });
   return response.data;
 }
-module.exports = { pool, credentials, exchangeToken, saveAccount, getAccount, accessTokenForStore,
+module.exports = { pool, ensureSchema, credentials, exchangeToken, saveAccount, getAccount, accessTokenForStore,
   createPreference, verifyWebhook, tokenForSeller, fetchPayment };
