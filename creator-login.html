@@ -197,9 +197,12 @@
                     body: JSON.stringify({ email, password })
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok || !result.success) {
+                if (!response.ok || !result.success || !result.token) {
                     throw new Error(result.error || 'Não foi possível autenticar.');
                 }
+                // Token temporário da sessão fica restrito a esta aba e evita bloqueio
+                // de cookies de terceiros entre Netlify e Render.
+                sessionStorage.setItem('creatorSessionToken', result.token);
                 window.location.replace('/creator-dashboard.html');
             } catch (error) {
                 errorDiv.textContent = error.message || 'Falha ao entrar. Tente novamente.';
