@@ -1183,10 +1183,28 @@ Sistema completo de pedidos para restaurantes
                 </div>
                 
                 <div class="form-group">
-                    <label for="cnpj">CNPJ do Estabelecimento *</label>
-                    <input type="text" id="cnpj" required placeholder="00.000.000/0000-00">
+                    <label for="cnpj">CPF ou CNPJ do titular *</label>
+                    <input type="text" id="cnpj" required placeholder="Informe seu CPF ou CNPJ">
                 </div>
                 
+                <div style="border:1px solid #dce5ee;border-radius:12px;padding:18px;margin:18px 0;background:#f8fafc;">
+                    <h3 style="margin:0 0 8px;color:#243447;">Credenciais da sua conta Mercado Pago</h3>
+                    <p style="font-size:.92rem;line-height:1.5;color:#526273;">Os pagamentos dos seus clientes serão recebidos diretamente na sua conta. Use credenciais da mesma aplicação e do mesmo ambiente (teste ou produção). Não informe sua senha de login do Mercado Pago.</p>
+                    <div class="form-group">
+                        <label for="mpPublicKey">Public Key *</label>
+                        <input type="text" id="mpPublicKey" required autocomplete="off" spellcheck="false" placeholder="APP_USR-... ou TEST-...">
+                    </div>
+                    <div class="form-group">
+                        <label for="mpAccessToken">Access Token *</label>
+                        <input type="password" id="mpAccessToken" required autocomplete="new-password" spellcheck="false" placeholder="Cole o Access Token da sua conta">
+                    </div>
+                    <div class="form-group">
+                        <label for="mpWebhookSecret">Chave secreta dos Webhooks *</label>
+                        <input type="password" id="mpWebhookSecret" required autocomplete="new-password" spellcheck="false" placeholder="Chave secreta da aplicação">
+                    </div>
+                    <p style="font-size:.9rem;line-height:1.5;color:#526273;">No <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" rel="noopener noreferrer">Mercado Pago Developers</a>, abra sua aplicação, configure Webhooks para pagamentos com a URL <strong>https://vianabar-delivery.onrender.com/mercadopago/webhook</strong> e copie a chave secreta gerada.</p>
+                </div>
+
                 <div class="form-group">
                     <label for="adminPassword">Senha de Acesso *</label>
                     <input type="password" id="adminPassword" required placeholder="Crie uma senha para acessar a área administrativa">
@@ -1278,9 +1296,12 @@ Sistema completo de pedidos para restaurantes
             const email = document.getElementById('email').value.trim();
             const phone = document.getElementById('phone').value.trim();
             const cnpj = document.getElementById('cnpj').value.trim();
+            const mpPublicKey = document.getElementById('mpPublicKey').value.trim();
+            const mpAccessToken = document.getElementById('mpAccessToken').value.trim();
+            const mpWebhookSecret = document.getElementById('mpWebhookSecret').value.trim();
             const adminPassword = document.getElementById('adminPassword').value;
             const confirmAdminPassword = document.getElementById('confirmAdminPassword').value;
-            if (!establishmentName || !adminName || !email || !phone || !cnpj || !adminPassword || !confirmAdminPassword) {
+            if (!establishmentName || !adminName || !email || !phone || !cnpj || !mpPublicKey || !mpAccessToken || !mpWebhookSecret || !adminPassword || !confirmAdminPassword) {
                 alert('Por favor, preencha todos os campos obrigatórios.');
                 return;
             }
@@ -1302,7 +1323,8 @@ Sistema completo de pedidos para restaurantes
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         storeId: uniqueId, email, password: adminPassword,
-                        establishment: { establishmentName, adminName, phone, cnpj, purchaseDate: new Date().toISOString() }
+                        establishment: { establishmentName, adminName, phone, cnpj, purchaseDate: new Date().toISOString() },
+                        mercadoPago: { publicKey: mpPublicKey, accessToken: mpAccessToken, webhookSecret: mpWebhookSecret }
                     })
                 });
                 const result = await response.json();
