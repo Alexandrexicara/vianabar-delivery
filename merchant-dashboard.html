@@ -835,10 +835,15 @@
             Conecte a conta de recebimento do próprio estabelecimento. O cliente paga pelo checkout e o sistema só libera o pedido depois da confirmação oficial do provedor.
           </p>
           <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
-            <h3 style="color:#2c3e50;margin-bottom:10px;">Mercado Pago — recomendado</h3>
-            <p style="color:#5f6b76;line-height:1.6;">Pessoa Física ou Jurídica pode tentar conectar sua própria conta. A conexão é feita pelo login oficial do Mercado Pago, sem compartilhar senha com o Delivery Day. A disponibilidade de recursos especiais, como divisão automática de valores, depende de aprovação do Mercado Pago e não é garantida apenas por ter CNPJ.</p>
-            <div id="mpConnectionStatus" style="padding:12px;background:#f3f6fa;border-radius:8px;margin:12px 0;color:#43505c;">Verificando conexão Mercado Pago...</div>
-            <a href="/mercadopago/connect" class="action-btn success" style="display:inline-flex;text-decoration:none;justify-content:center;">Conectar minha conta Mercado Pago</a>
+            <h3 style="color:#2c3e50;margin-bottom:10px;">Mercado Pago — credenciais da própria loja</h3>
+            <p style="color:#5f6b76;line-height:1.6;">Use as credenciais da conta Mercado Pago que receberá os pagamentos dos seus clientes. Não informe sua senha de login. A Public Key e o Access Token são encontrados na área de credenciais do Mercado Pago Developers.</p>
+            <div id="mpConnectionStatus" style="padding:12px;background:#f3f6fa;border-radius:8px;margin:12px 0;color:#43505c;" aria-live="polite">Verificando credenciais...</div>
+            <label for="mpPublicKey" style="display:block;margin:12px 0 6px;font-weight:700;">Public Key</label>
+            <input id="mpPublicKey" type="text" autocomplete="off" spellcheck="false" placeholder="APP_USR-... ou TEST-..." style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <label for="mpAccessToken" style="display:block;margin:12px 0 6px;font-weight:700;">Access Token (secreto)</label>
+            <input id="mpAccessToken" type="password" autocomplete="new-password" spellcheck="false" placeholder="Cole o Access Token da sua conta" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #ccd5df;border-radius:8px;font-size:15px;">
+            <button id="saveMpCredentials" type="button" class="action-btn success" style="margin-top:14px;">Validar e salvar credenciais</button>
+            <p style="color:#687582;font-size:.9rem;line-height:1.5;margin-top:10px;">O Delivery Day valida o Access Token diretamente no Mercado Pago e guarda o token criptografado no banco de dados. Ele não é exibido novamente nem enviado ao navegador após salvar.</p>
           </div>
           <div style="border:1px solid #dce5ee;border-radius:12px;padding:20px;margin-bottom:18px;">
             <h3 style="color:#2c3e50;margin-bottom:10px;">Ovi (Woovi) — alternativa</h3>
@@ -870,18 +875,53 @@
           const choice=document.getElementById('paymentProviderChoice');
           const save=document.getElementById('savePaymentProvider');
           const saveStatus=document.getElementById('paymentProviderStatus');
+          const publicKeyInput=document.getElementById('mpPublicKey');
+          const accessTokenInput=document.getElementById('mpAccessToken');
+          const saveCredentials=document.getElementById('saveMpCredentials');
+          let storeId='';
+          let mpConfigured=false;
           try{
             const sessionResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
             if(!sessionResponse.ok) throw new Error('Entre novamente no painel do comerciante.');
             const session=await sessionResponse.json();
-            const storeId=session.merchant.storeId;
+            storeId=session.merchant.storeId;
             const settingsResponse=await fetch('/api/merchant-settings/'+encodeURIComponent(storeId),{credentials:'include',cache:'no-store'});
             const settingsResult=await settingsResponse.json();
             if(settingsResult.success && settingsResult.settings.paymentProvider) choice.value=settingsResult.settings.paymentProvider;
-            const mpResponse=await fetch('/mercadopago/status',{credentials:'include',cache:'no-store'});
-            const mpResult=await mpResponse.json();
-            status.textContent=mpResult.configured?'Mercado Pago conectado a este estabelecimento.':'Mercado Pago ainda não conectado.';
+            const refreshMpStatus=async()=>{
+              const response=await fetch('/mercadopago/status',{credentials:'include',cache:'no-store'});
+              const result=await response.json();
+              if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível verificar as credenciais.');
+              mpConfigured=Boolean(result.configured);
+              status.textContent=mpConfigured
+                ? 'Mercado Pago validado e cadastrado nesta loja. Conta: '+result.providerUserId+'.'
+                : 'Nenhuma credencial Mercado Pago cadastrada nesta loja.';
+              return result;
+            };
+            await refreshMpStatus();
+            saveCredentials.addEventListener('click',async()=>{
+              const publicKey=publicKeyInput.value.trim();
+              const accessToken=accessTokenInput.value.trim();
+              if(!publicKey||!accessToken){status.textContent='Preencha a Public Key e o Access Token.';return;}
+              saveCredentials.disabled=true;status.textContent='Validando no Mercado Pago...';
+              try{
+                const response=await fetch('/mercadopago/credentials',{
+                  method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({publicKey,accessToken})
+                });
+                const result=await response.json();
+                if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível salvar as credenciais.');
+                accessTokenInput.value='';
+                mpConfigured=true;
+                status.textContent='Credenciais verificadas e salvas. Conta Mercado Pago: '+result.account.userId+'.';
+              }catch(error){status.textContent=error.message;}
+              finally{saveCredentials.disabled=false;}
+            });
             save.addEventListener('click',async()=>{
+              if(choice.value==='mercadopago'&&!mpConfigured){
+                saveStatus.textContent='Antes de ativar o Mercado Pago, informe e valide a Public Key e o Access Token desta loja.';
+                return;
+              }
               save.disabled=true;saveStatus.textContent='Salvando...';
               try{
                 const response=await fetch('/api/merchant-settings/'+encodeURIComponent(storeId),{
@@ -894,10 +934,11 @@
               }catch(error){saveStatus.textContent=error.message;}
               finally{save.disabled=false;}
             });
-          }catch(error){status.textContent=error.message;save.disabled=true;}
-          const params=new URLSearchParams(location.search);
-          if(params.get('mercadopago')==='connected') status.textContent='Conta Mercado Pago conectada com sucesso.';
-          if(params.get('mercadopago')==='error') status.textContent='Não foi possível conectar. Tente novamente ou fale com o suporte.';
+          }catch(error){
+            status.textContent=error.message;
+            save.disabled=true;
+            saveCredentials.disabled=true;
+          }
         })();
 
         // Variáveis globais
