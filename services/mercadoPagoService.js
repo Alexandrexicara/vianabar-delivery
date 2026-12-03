@@ -134,8 +134,9 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
   const response = await axios.post(API + '/checkout/preferences',body,{
     timeout:20000,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}
   });
-  const url = response.data?.init_point;
-  if (!url || !/^https:\/\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido.');
+  const sandbox = token.startsWith('TEST-');
+  const url = sandbox ? response.data?.sandbox_init_point : response.data?.init_point;
+  if (!url || !/^https:\/\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido para as credenciais informadas.');
   return { preferenceId:String(response.data.id),paymentLinkUrl:url,sandboxPaymentLinkUrl:response.data.sandbox_init_point||null,payload:response.data };
 }
 async function tokenForSeller(sellerId) {
