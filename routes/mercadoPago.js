@@ -67,6 +67,11 @@ router.post('/webhook', async (req,res) => {
     if(!verified.paymentId) return res.status(200).json({success:true,ignored:true});
     const seller=await mp.tokenForSeller(verified.sellerId);
     const payment=await mp.fetchPayment(verified.paymentId,seller.token);
+    // Confere também o recebedor retornado pela API; não confia apenas no user_id da notificação.
+    if (String(payment.collector_id || '') !== String(verified.sellerId)) {
+      console.warn('[MERCADOPAGO-WEBHOOK] Recebedor do pagamento não corresponde à conta autorizada.');
+      return res.status(200).json({success:true,ignored:true,reason:'seller_mismatch'});
+    }
     const orderId=String(payment.external_reference||'');
     if(!orderId) return res.status(200).json({success:true,ignored:true});
     const tx=await mp.pool.query(
