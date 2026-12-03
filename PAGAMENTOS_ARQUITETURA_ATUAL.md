@@ -6,10 +6,11 @@
 
 Cada estabelecimento usa um único provedor de recebimento por vez. O pedido carrega o identificador da loja e o backend consulta a configuração daquela loja. Nunca misturar AppID, chave Pix, cobranças ou repasses de comerciantes diferentes.
 
-- **Ovi/Woovi:** foco da implementação atual do checkout do cardápio. Cada estabelecimento tem seu próprio AppID Woovi. Nesta etapa, o administrador da plataforma registra esse AppID na área restrita do criador; o autoatendimento do comerciante depende de uma sessão de comerciante segura, que ainda precisa ser implementada. A cobrança Pix é criada no backend com o AppID daquele estabelecimento.
-- **Cicobi/Sicoob:** permanece como integração bancária separada. O checkout Ovi não pode ser usado quando a loja estiver marcada como Sicoob. A estrutura de conexões e pagamentos de motoboy existente não significa que o checkout de pedidos do cardápio Sicoob esteja concluído.
+- **Mercado Pago:** provedor recomendado. Cada comerciante conecta sua própria conta por OAuth; tokens e refresh tokens são cifrados no Neon e vinculados ao `store_id`. O checkout Pro é criado pelo backend em nome da conta autorizada.
+- **Ovi/Woovi:** alternativa mantida. Cada estabelecimento usa seu próprio AppID, armazenado criptografado, com cobrança Pix criada no backend.
+- Cada loja escolhe Mercado Pago ou Woovi em `merchant_settings.settings.paymentProvider`. Se não houver escolha, o comportamento legado permanece Woovi.
 
-## 2. Checkout Ovi/Woovi
+## 2. Checkout Mercado Pago\n\n1. O comerciante conecta a própria conta pelo OAuth oficial do Mercado Pago; o backend recebe e cifra os tokens.\n2. O checkout cria uma preferência Checkout Pro usando o token daquela loja, com o total calculado no servidor e `external_reference` igual ao ID do pedido.\n3. O cliente conclui o pagamento no ambiente do Mercado Pago.\n4. O webhook valida a assinatura HMAC e o backend consulta o pagamento na API com o token da conta vendedora.\n5. O pedido só é marcado como pago quando o status consultado é `approved` e vendedor, referência, moeda e valor correspondem ao registro no Neon.\n6. Esta integração não implementa Split 1:N nem transferência automática da comissão ou do motoboy. A confirmação do pedido é separada dos repasses.\n\n## 3. Checkout Ovi/Woovi
 
 1. O cliente envia o carrinho e o storeId; o backend busca os produtos ativos no Neon e recalcula preço e total. Valores enviados pelo navegador nunca são autoridade.
 2. O pedido e os itens são persistidos no PostgreSQL/Neon antes da chamada ao provedor.
@@ -29,11 +30,11 @@ A regra comercial aceita para a Ovi é **15% do valor de cada venda**, transferi
 - Se a transferência tiver resultado incerto ou falhar, o sistema registra needs_review; nunca repete uma transferência às cegas.
 - A chave Pix de destino da plataforma é configurada somente no backend.
 
-## 3. Dinheiro e cartão na mesa
+## 4. Dinheiro e cartão na mesa
 
 Dinheiro e cartão presencial não são cobranças Pix Woovi. O pedido é registrado com estado awaiting_in_person, aparece para o comerciante e chama o garçom. O sistema não pode marcar como pago apenas porque o cliente clicou no botão. A confirmação manual segura pelo comerciante/garçom deve ser registrada separadamente da confirmação automática da Woovi.
 
-## 4. Persistência e isolamento
+## 5. Persistência e isolamento
 
 - Pedidos do cardápio, itens, transações, webhooks e repasses da comissão ficam no Neon.
 - Todo pedido está vinculado a store_id.
@@ -41,7 +42,7 @@ Dinheiro e cartão presencial não são cobranças Pix Woovi. O pedido é regist
 - WebSocket entrega pedidos e avisos somente às telas identificadas com o mesmo estabelecimento.
 - Pedidos ativos são recuperados do Neon quando o backend reinicia.
 
-## 5. Proteção de credenciais e webhooks
+## 6. Proteção de credenciais e webhooks
 
 - AppID Woovi por comerciante e a chave Pix da plataforma são armazenados com AES-256-GCM no Neon; a chave de criptografia fica somente no ambiente do backend.
 - Não enviar AppID, tokens ou chave Pix ao HTML, JavaScript público, localStorage ou logs.
@@ -50,7 +51,7 @@ Dinheiro e cartão presencial não são cobranças Pix Woovi. O pedido é regist
 - O navegador não pode marcar PIX/cartão como pago.
 - As rotas legadas que simulavam confirmação permanecem desativadas.
 
-## 6. Configuração necessária antes de receber dinheiro real
+## 7. Configuração necessária antes de receber dinheiro real
 
 Variáveis do backend:
 - PAYMENT_CREDENTIALS_ENCRYPTION_KEY: chave AES de 32 bytes, já provisionada no Render.
