@@ -115,7 +115,7 @@ async function accessTokenForStore(storeId) {
 }
 async function createPreference({ storeId, orderId, amountCents, description }) {
   const { token } = await accessTokenForStore(storeId);
-  const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\\/$/, '');
+  const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\/$/, '');
   const body = {
     items: [{ id:String(orderId), title:String(description || ('Pedido Delivery Day ' + orderId)).slice(0,250),
       quantity:1, currency_id:'BRL', unit_price:Number(amountCents)/100 }],
@@ -124,7 +124,7 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
     notification_url:base + '/mercadopago/webhook'
   };
   const back = String(process.env.MERCADOPAGO_BACK_URL || 'https://delivery-day.netlify.app/').trim();
-  if (/^https:\\/\\//i.test(back)) {
+  if (/^https:\/\//i.test(back)) {
     body.back_urls = { success:back, pending:back, failure:back };
     body.auto_return = 'approved';
   }
