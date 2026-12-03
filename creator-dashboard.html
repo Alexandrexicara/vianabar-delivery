@@ -1195,7 +1195,7 @@
                             <div class="control-buttons">
                                 <div class="taxa-config">
                                     <label for="taxaPorProduto">Taxa da plataforma por pedido (R$):</label>
-                                    <input type="number" id="taxaPorProduto" value="0.10" step="0.01" min="0" max="500.00" onchange="salvarTaxaPorProduto()" style="width: 120px; padding: 8px; border: 1px solid #ddd; border-radius: 5px;">
+                                    <input type="number" id="taxaPorProduto" value="0.00" step="0.01" min="0" max="500.00" onchange="salvarTaxaPorProduto()" style="width: 120px; padding: 8px; border: 1px solid #ddd; border-radius: 5px;">
                                     <button class="btn btn-primary" onclick="salvarTaxaPorProduto()" style="margin-left: 10px;">
                                         <i class="fas fa-save"></i> Salvar
                                     </button>
@@ -2393,11 +2393,12 @@
                     localStorage.setItem('taxaPorProdutoGlobal', taxaInput.value);
                     return;
                 }
-                const legacy = localStorage.getItem('taxaPorProdutoGlobal');
-                const initialFee = legacy !== null && Number.isFinite(Number(legacy)) ? Number(legacy) : Number(taxaInput.value || 0);
-                taxaInput.value = initialFee.toFixed(2);
-                taxaInput.title = 'Valor local recuperado. Clique em Salvar para gravar no servidor.';
-                console.log('[CREATOR] Taxa ainda não cadastrada no servidor; valor local preservado.');
+                // Sem configuração no servidor, a taxa começa zerada.
+                // Não reutiliza valores antigos do localStorage (ex.: R$ 0,10 fixos).
+                taxaInput.value = '0.00';
+                localStorage.setItem('taxaPorProdutoGlobal', '0.00');
+                taxaInput.title = 'Taxa ainda não configurada. Defina o valor e clique em Salvar.';
+                console.log('[CREATOR] Taxa não cadastrada no servidor; iniciada em R$ 0,00.');
             } catch (error) {
                 console.error('[CREATOR] Erro ao carregar taxa da plataforma:', error);
                 taxaInput.title = 'Não foi possível sincronizar com o servidor. Entre novamente no painel e tente salvar.';
