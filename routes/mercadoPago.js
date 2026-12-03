@@ -7,6 +7,7 @@ const mp = require('../services/mercadoPagoService');
 const { requireMerchant } = require('./merchantAuth');
 const orderEvents = require('../services/orderEvents');
 const router = express.Router();
+router.use(async (_req,res,next)=>{try{await mp.ensureSchema();next();}catch(error){console.error('[MERCADOPAGO] Schema:',error.message);res.status(503).json({success:false,error:'Banco de pagamentos indisponível.'});}});
 
 router.get('/connect', requireMerchant, async (req,res) => {
   try {
