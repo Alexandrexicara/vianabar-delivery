@@ -908,18 +908,15 @@
         let deliveryCurrentlyOpen = true;
         let deliveryStatusMessage = '';
 
+        // Frete e taxa da plataforma só são calculados/exibidos ao entrar na etapa de pagamento.
         async function loadPlatformOrderFee() {
-            try {
-                const response = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {cache:'no-store'});
-                const result = await response.json();
-                if (!response.ok || !result.success) throw new Error(result.error || 'Taxa indisponível');
-                platformFee = Math.max(0, Number(result.feeCents || 0) / 100);
-                updateCartSummary();
-            } catch (error) {
-                console.error('[DELIVERY] Não foi possível carregar a taxa fixa da plataforma:', error);
-            }
+            const response = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {cache:'no-store'});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível calcular a taxa da plataforma.');
+            if (!result.configured) throw new Error('A taxa da plataforma ainda não foi configurada no painel administrativo. Entre em contato com o estabelecimento.');
+            platformFee = Math.max(0, Number(result.feeCents || 0) / 100);
+            return true;
         }
-        loadPlatformOrderFee();
 
         function evaluateDeliveryAvailability(settings) {
             // Configuração ausente mantém o comportamento anterior; quando configurada,
@@ -1352,6 +1349,9 @@
                 console.error('[DELIVERY] Payment section não encontrada!');
             }
             updateCartSummary();
+            // Valores de frete e taxa permanecem zerados até o cliente confirmar o pagamento.
+            deliveryFee = 0;
+            platformFee = 0;
         };
 
         // Selecionar método de pagamento
@@ -1410,9 +1410,9 @@
             localStorage.setItem('lastDeliveryAddressId', String(address.id));
 
             deliveryAddress = address;
-            calculateDeliveryFee(address);
+            deliveryFee = 0;
             
-            console.log('[DELIVERY] Endereço salvo, indo para pagamento...');
+            console.log('[DELIVERY] Endereço salvo. O frete será calculado somente na etapa de pagamento...');
             proceedToPayment();
         }
 
@@ -1470,9 +1470,9 @@
                     localStorage.setItem('deliveryAddresses', JSON.stringify(savedAddresses));
                 }
             }
-            calculateDeliveryFee(deliveryAddress);
+            deliveryFee = 0;
             
-            console.log('[DELIVERY] Endereço selecionado, indo para pagamento...');
+            console.log('[DELIVERY] Endereço selecionado. O frete será calculado somente na etapa de pagamento...');
             proceedToPayment();
         }
 
@@ -1655,18 +1655,32 @@
             await loadDeliveryMerchantSettings();
 
             if (selectedPayment === 'pix') {
-                try { await createDeliveryPixOrder(); }
-                catch (error) {
+                try {
+                    // Busca os valores atualizados somente agora, no momento do pagamento.
+                    await loadPlatformOrderFee();
+                    if (deliveryAddress?.type === 'retirada') deliveryFee = 0;
+                    else calculateDeliveryFee(deliveryAddress);
+                    updateCartSummary();
+                    await createDeliveryPixOrder();
+                } catch (error) {
                     console.error('[DELIVERY] Checkout Pix indisponível:',error);
-                    const message = error.message || 'Pix não configurado para este estabelecimento.';
+                    const message = error.message || 'Pagamento não configurado para este estabelecimento. Nenhuma cobrança foi criada.';
                     const notice = document.getElementById('deliveryPixConfigNotice');
-                    if (notice) { notice.textContent = message; notice.style.display = 'block'; }
+                    if (notice) {
+                        notice.textContent = message.includes('não conectou') || message.includes('não cadastrou') || message.includes('não configurado') || message.includes('não está disponível')
+                            ? 'PAGAMENTO NÃO CONFIGURADO: ' + message
+                            : message;
+                        notice.style.display = 'block';
+                    }
                     alert(message);
                 }
                 return;
             }
             if (selectedPayment === 'cartao') {
-                alert('O pagamento online por cartão ainda não foi implementado para este estabelecimento. Nenhum pedido foi confirmado.');
+                const message = 'PAGAMENTO NÃO CONFIGURADO: o pagamento online por cartão ainda não está habilitado para este estabelecimento. Nenhuma cobrança foi criada.';
+                const notice = document.getElementById('deliveryPixConfigNotice');
+                if (notice) { notice.textContent = message; notice.style.display = 'block'; }
+                alert(message);
                 return;
             }
 
