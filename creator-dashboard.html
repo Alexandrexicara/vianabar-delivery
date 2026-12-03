@@ -2395,7 +2395,7 @@
                 const legacy = localStorage.getItem('taxaPorProdutoGlobal');
                 const initialFee = legacy !== null && Number.isFinite(Number(legacy)) ? Number(legacy) : Number(taxaInput.value || 0);
                 taxaInput.value = initialFee.toFixed(2);
-                const saveResponse = await fetch('/woovi/platform-fee', {
+                const saveResponse = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {
                     method:'PUT', credentials:'include',
                     headers:{'Content-Type':'application/json'},
                     body:JSON.stringify({feeCents:Math.round(initialFee * 100)})
