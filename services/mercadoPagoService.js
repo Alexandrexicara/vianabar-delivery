@@ -17,6 +17,9 @@ async function ensureSchema() {
       store_id VARCHAR(120) PRIMARY KEY,
       provider_user_id VARCHAR(80) NOT NULL,
       public_key TEXT NOT NULL,
+      webhook_secret_ciphertext BYTEA NOT NULL,
+      webhook_secret_iv BYTEA NOT NULL,
+      webhook_secret_tag BYTEA NOT NULL,
       access_token_ciphertext BYTEA NOT NULL,
       access_token_iv BYTEA NOT NULL,
       access_token_tag BYTEA NOT NULL,
@@ -34,6 +37,9 @@ async function ensureSchema() {
     ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN refresh_token_tag DROP NOT NULL;
     ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN expires_at DROP NOT NULL;
     ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS public_key TEXT;
+    ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS webhook_secret_ciphertext BYTEA;
+    ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS webhook_secret_iv BYTEA;
+    ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS webhook_secret_tag BYTEA;
     ALTER TABLE mercadopago_merchant_accounts DROP CONSTRAINT IF EXISTS mercadopago_merchant_accounts_provider_user_id_key;
     CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
       event_key VARCHAR(160) PRIMARY KEY,
@@ -70,12 +76,16 @@ function validCredential(value, label) {
   }
   return text;
 }
-async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInput) {
+async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInput, webhookSecretInput) {
   await ensureSchema();
   const publicKey = validCredential(publicKeyInput, 'Public Key');
   const accessToken = validCredential(accessTokenInput, 'Access Token');
   if (publicKey.split('-')[0] !== accessToken.split('-')[0]) {
     throw new Error('Public Key e Access Token precisam ser da mesma modalidade: ambas de teste ou ambas de produção.');
+  }
+  const webhookSecret = String(webhookSecretInput || '').trim();
+  if (webhookSecret.length < 16 || webhookSecret.length > 500) {
+    throw new Error('Informe a chave secreta de assinatura dos Webhooks desta aplicação Mercado Pago.');
   }
   const response = await axios.get(API + '/users/me', {
     timeout: 15000, headers: { Authorization: 'Bearer ' + accessToken }
@@ -83,24 +93,28 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
   const userId = String(response.data?.id || '');
   if (!userId) throw new Error('O Mercado Pago não identificou a conta vinculada ao Access Token.');
   const encrypted = seal(accessToken);
+  const encryptedWebhook = seal(webhookSecret);
   await pool.query(
     `INSERT INTO mercadopago_merchant_accounts
-      (store_id,provider_user_id,public_key,access_token_ciphertext,access_token_iv,access_token_tag,status,updated_at)
-     VALUES($1,$2,$3,$4,$5,$6,'active',NOW())
+      (store_id,provider_user_id,public_key,access_token_ciphertext,access_token_iv,access_token_tag,
+       webhook_secret_ciphertext,webhook_secret_iv,webhook_secret_tag,status,updated_at)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'active',NOW())
      ON CONFLICT(store_id) DO UPDATE SET
        provider_user_id=EXCLUDED.provider_user_id, public_key=EXCLUDED.public_key,
        access_token_ciphertext=EXCLUDED.access_token_ciphertext,
        access_token_iv=EXCLUDED.access_token_iv, access_token_tag=EXCLUDED.access_token_tag,
+       webhook_secret_ciphertext=EXCLUDED.webhook_secret_ciphertext,
+       webhook_secret_iv=EXCLUDED.webhook_secret_iv,webhook_secret_tag=EXCLUDED.webhook_secret_tag,
        refresh_token_ciphertext=NULL,refresh_token_iv=NULL,refresh_token_tag=NULL,
        expires_at=NULL,status='active',last_error=NULL,updated_at=NOW()`,
-    [storeId,userId,publicKey,encrypted.data,encrypted.iv,encrypted.tag]
+    [storeId,userId,publicKey,encrypted.data,encrypted.iv,encrypted.tag,encryptedWebhook.data,encryptedWebhook.iv,encryptedWebhook.tag]
   );
   return { userId, nickname: String(response.data.nickname || '') };
 }
 async function getAccount(storeId) {
   await ensureSchema();
   const result = await pool.query(
-    `SELECT store_id,provider_user_id,public_key,status,updated_at
+    `SELECT store_id,provider_user_id,public_key,status,updated_at,webhook_secret_ciphertext
      FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'`,
     [storeId]
   );
@@ -142,14 +156,19 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
 async function tokenForSeller(sellerId) {
   await ensureSchema();
   const result = await pool.query(
-    `SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag
+    `SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag,
+       webhook_secret_ciphertext,webhook_secret_iv,webhook_secret_tag
      FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'
      ORDER BY updated_at DESC LIMIT 1`,
     [String(sellerId || '')]
   );
   if (!result.rowCount) throw new Error('Conta vendedora não cadastrada no Delivery Day.');
   const account = result.rows[0];
-  return { storeId:account.store_id,token:openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag) };
+  return {
+    storeId:account.store_id,
+    token:openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag),
+    webhookSecret:openSecret(account.webhook_secret_ciphertext,account.webhook_secret_iv,account.webhook_secret_tag)
+  };
 }
 async function fetchPayment(paymentId, token) {
   const response = await axios.get(API + '/v1/payments/' + encodeURIComponent(paymentId),{
@@ -157,4 +176,17 @@ async function fetchPayment(paymentId, token) {
   });
   return response.data;
 }
-module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokenForSeller,fetchPayment };
+function verifyWebhookSignature(req, secret) {
+  const signature = String(req.get('x-signature') || '');
+  const requestId = String(req.get('x-request-id') || '');
+  const dataId = String(req.query['data.id'] || '').toLowerCase();
+  const parts = Object.fromEntries(signature.split(',').map(part => part.trim().split('=')));
+  if (!parts.ts || !parts.v1 || !dataId || !requestId || !secret) return false;
+  const manifest = 'id:' + dataId + ';request-id:' + requestId + ';ts:' + parts.ts + ';';
+  const expected = crypto.createHmac('sha256', secret).update(manifest).digest('hex');
+  const a = Buffer.from(expected, 'hex');
+  const b = Buffer.from(parts.v1, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokenForSeller,fetchPayment,verifyWebhookSignature };
