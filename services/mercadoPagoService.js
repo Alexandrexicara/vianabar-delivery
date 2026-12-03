@@ -23,8 +23,12 @@ async function ensureSchema() {
     );
     CREATE TABLE IF NOT EXISTS mercadopago_oauth_states (
       state_hash CHAR(64) PRIMARY KEY, store_id VARCHAR(120) NOT NULL, expires_at TIMESTAMPTZ NOT NULL,
+      code_verifier_ciphertext BYTEA, code_verifier_iv BYTEA, code_verifier_tag BYTEA,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_ciphertext BYTEA;
+    ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_iv BYTEA;
+    ALTER TABLE mercadopago_oauth_states ADD COLUMN IF NOT EXISTS code_verifier_tag BYTEA;
     CREATE INDEX IF NOT EXISTS idx_mercadopago_oauth_states_expiry ON mercadopago_oauth_states(expires_at);
     CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
       event_key VARCHAR(160) PRIMARY KEY, payment_id VARCHAR(80) NOT NULL,
@@ -51,6 +55,13 @@ function openSecret(data, iv, tag) {
   const decipher = crypto.createDecipheriv('aes-256-gcm', key(), Buffer.from(iv));
   decipher.setAuthTag(Buffer.from(tag));
   return Buffer.concat([decipher.update(Buffer.from(data)), decipher.final()]).toString('utf8');
+}
+function encryptValue(value) { return seal(value); }
+function decryptValue(row) { return openSecret(row.ciphertext, row.iv, row.tag); }
+function createPkce() {
+  const verifier = crypto.randomBytes(48).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  return { verifier, challenge };
 }
 function credentials() {
   const clientId = String(process.env.MERCADOPAGO_CLIENT_ID || '').trim();
@@ -161,4 +172,4 @@ async function fetchPayment(paymentId, token) {
   return response.data;
 }
 module.exports = { pool, ensureSchema, credentials, exchangeToken, saveAccount, getAccount, accessTokenForStore,
-  createPreference, verifyWebhook, tokenForSeller, fetchPayment };
+  createPreference, verifyWebhook, tokenForSeller, fetchPayment, encryptValue, decryptValue, createPkce };
