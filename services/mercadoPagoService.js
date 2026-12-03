@@ -132,7 +132,7 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
     timeout:20000,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}
   });
   const url = response.data?.init_point;
-  if (!url || !/^https:\\/\\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido.');
+  if (!url || !/^https:\/\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido.');
   return { preferenceId:String(response.data.id),paymentLinkUrl:url,sandboxPaymentLinkUrl:response.data.sandbox_init_point||null,payload:response.data };
 }
 async function tokenForSeller(sellerId) {
