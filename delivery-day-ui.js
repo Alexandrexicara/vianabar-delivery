@@ -243,3 +243,73 @@
     })
     .catch(error => console.warn('[DELIVERY DAY] Identidade visual não carregada:', error));
 })();
+
+
+/* Delivery do comerciante: atalhos pequenos, redondos e alinhados no cabeçalho. */
+(() => {
+  if (!/\/delivery\.html$/i.test(location.pathname)) return;
+  const css = document.createElement('style');
+  css.textContent = `
+    #establishmentHeader.dd-merchant-header-compact{
+      display:flex!important;flex-direction:column!important;align-items:stretch!important;
+      justify-content:flex-start!important;gap:10px!important;text-align:left!important;
+      padding:12px!important
+    }
+    #establishmentHeader.dd-merchant-header-compact #establishmentLogo{
+      width:100%;flex:0 0 auto!important
+    }
+    #establishmentHeader.dd-merchant-header-compact .establishment-info{
+      width:100%;max-width:none!important;text-align:left!important;
+      display:flex;flex-wrap:wrap;gap:5px 14px;font-size:11px!important
+    }
+    #establishmentHeader .dd-store-shortcuts{
+      width:100%;display:flex!important;align-items:center!important;justify-content:space-between!important;
+      gap:6px!important;margin:2px 0 0!important;padding:7px!important;
+      background:rgba(255,255,255,.16)!important;border:1px solid rgba(255,255,255,.24)!important;
+      border-radius:14px!important;overflow-x:auto!important;overflow-y:hidden!important;
+      scrollbar-width:none
+    }
+    #establishmentHeader .dd-store-shortcuts::-webkit-scrollbar{display:none}
+    #establishmentHeader .dd-store-shortcuts .delivery-card{
+      flex:1 0 auto!important;min-width:0!important;display:inline-flex!important;
+      flex-direction:row!important;align-items:center!important;justify-content:center!important;
+      gap:6px!important;padding:4px 9px!important;margin:0!important;
+      min-height:38px!important;border:0!important;border-radius:999px!important;
+      background:rgba(255,255,255,.94)!important;box-shadow:none!important;
+      color:#25313a!important;text-align:left!important
+    }
+    #establishmentHeader .dd-store-shortcuts .delivery-card:hover{transform:none!important;box-shadow:0 2px 8px #0002!important}
+    #establishmentHeader .dd-store-shortcuts .delivery-icon{
+      width:27px!important;height:27px!important;min-width:27px!important;
+      display:grid!important;place-items:center!important;margin:0!important;
+      border-radius:50%!important;background:#f0f2f4!important;
+      color:#263746!important;font-size:14px!important;line-height:1!important
+    }
+    #establishmentHeader .dd-store-shortcuts .delivery-card h3{
+      margin:0!important;font-size:11px!important;line-height:1.1!important;
+      white-space:nowrap!important;color:#263746!important
+    }
+    #establishmentHeader .dd-store-shortcuts .delivery-card p{display:none!important}
+    @media(max-width:600px){
+      #establishmentHeader.dd-merchant-header-compact{padding:9px!important;gap:8px!important}
+      #establishmentHeader .dd-store-shortcuts{justify-content:flex-start!important;gap:5px!important;padding:5px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-card{padding:4px 7px!important;gap:5px!important;min-height:34px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-icon{width:24px!important;height:24px!important;min-width:24px!important;font-size:12px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-card h3{font-size:10px!important}
+    }
+  `;
+  document.head.appendChild(css);
+  function compactShortcuts(){
+    const header=document.getElementById('establishmentHeader');
+    const shortcuts=document.querySelector('.delivery-options');
+    if(!header||!shortcuts||shortcuts.dataset.compactHeader==='1')return;
+    header.classList.add('dd-merchant-header-compact');
+    shortcuts.classList.add('dd-store-shortcuts');
+    const info=header.querySelector('.establishment-info');
+    if(info&&info.parentNode===header)info.insertAdjacentElement('afterend',shortcuts);
+    else header.appendChild(shortcuts);
+    shortcuts.dataset.compactHeader='1';
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',compactShortcuts,{once:true});
+  else compactShortcuts();
+})();
