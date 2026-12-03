@@ -2362,9 +2362,15 @@
             }
             const feeCents = Math.round(novaTaxa * 100);
             try {
+                const creatorToken = sessionStorage.getItem('creatorSessionToken');
+                if (!creatorToken) {
+                    alert('Sua sessão expirou. Entre novamente pelo login do criador.');
+                    window.location.replace('/creator-login.html');
+                    return;
+                }
                 const response = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {
                     method:'PUT', credentials:'include',
-                    headers:{'Content-Type':'application/json'},
+                    headers:{'Content-Type':'application/json','Authorization':'Bearer '+creatorToken},
                     body:JSON.stringify({feeCents})
                 });
                 const result = await response.json();
