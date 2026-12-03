@@ -90,7 +90,7 @@ router.post('/webhook', async (req, res) => {
        VALUES($1,$2,$3::jsonb) ON CONFLICT(event_key) DO NOTHING RETURNING event_key`,
       [eventKey, paymentId, JSON.stringify(payment)]
     );
-    if (!inserted.rowCount || row.status === 'paid') return res.status(200).json({ success: true, duplicate: true });
+    if (row.status === 'paid') return res.status(200).json({ success: true, duplicate: true });
 
     const received = Math.round(Number(payment.transaction_amount) * 100);
     if (payment.currency_id !== 'BRL' || received !== Number(row.amount_cents) ||
