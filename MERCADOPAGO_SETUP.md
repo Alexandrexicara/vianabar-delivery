@@ -3,9 +3,9 @@
 ## Como funciona
 
 - Cada comerciante usa a própria conta Mercado Pago, PF ou PJ, para receber os pagamentos dos clientes.
-- No painel da própria loja, o comerciante informa a Public Key e o Access Token gerados para sua conta no Mercado Pago Developers.
+- No painel da própria loja, o comerciante informa a Public Key, o Access Token e a chave secreta dos Webhooks gerados para sua aplicação no Mercado Pago Developers.
 - O backend valida o Access Token chamando a API oficial /users/me e confirma qual conta é a titular.
-- O Access Token é criptografado com AES-256-GCM e salvo no Neon, vinculado ao store_id. A Public Key é armazenada junto da mesma loja.
+- O Access Token e segredo de Webhooks são criptografados com AES-256-GCM e salvos no Neon, vinculado ao store_id. A Public Key é armazenada junto da mesma loja.
 - O comerciante não informa senha de login do Mercado Pago e não precisa usar uma conta da plataforma.
 - O checkout é criado com o Access Token da loja correspondente. O dinheiro é recebido na conta Mercado Pago dessa loja.
 - O webhook é tratado como aviso: o backend consulta o pagamento diretamente na API oficial com o Access Token da conta vendedora e só libera o pedido se vendedor, referência, moeda, valor e status aprovado forem correspondentes.
@@ -17,8 +17,8 @@
 1. Ter uma conta Mercado Pago ativa (PF ou PJ).
 2. Acessar https://www.mercadopago.com.br/developers/panel.
 3. Criar/selecionar uma aplicação na própria conta, se o painel solicitar.
-4. Abrir a seção de credenciais e copiar a Public Key e o Access Token da mesma modalidade (teste ou produção).
-5. Colar os dois valores no painel do Delivery Day e clicar em “Validar e salvar credenciais”.
+4. Abrir a seção de credenciais e copiar a Public Key e o Access Token da mesma modalidade (teste ou produção), além da chave secreta de Webhooks da mesma aplicação.
+5. Em Webhooks, configurar notificações de pagamentos para https://vianabar-delivery.onrender.com/mercadopago/webhook e copiar a chave secreta gerada. Colar os três valores no painel do Delivery Day e clicar em “Validar e salvar credenciais”.
 
 Nunca solicitar senha de login, código SMS, código de autenticação ou acesso à conta do comerciante.
 
@@ -36,8 +36,8 @@ Variáveis públicas opcionais:
 ## Webhook e segurança
 
 - URL configurada nas preferências: https://vianabar-delivery.onrender.com/mercadopago/webhook.
-- O webhook recebe o ID do pagamento e o ID do vendedor; o backend localiza uma credencial daquela conta e consulta GET /v1/payments/{id} na API oficial.
-- A notificação sozinha nunca confirma pagamento. A confirmação depende da resposta autenticada da API Mercado Pago e da conciliação com o pedido no Neon.
+- O webhook recebe o ID do pagamento e o ID do vendedor; o backend localiza as credenciais daquela conta, valida o HMAC com a chave de Webhooks individual e consulta GET /v1/payments/{id} na API oficial.
+- A notificação sozinha nunca confirma pagamento. Primeiro a assinatura HMAC individual é validada; depois a confirmação depende da resposta autenticada da API Mercado Pago e da conciliação com o pedido no Neon.
 - O backend confere collector_id, external_reference, BRL, valor em centavos e status approved.
 - O navegador nunca recebe o Access Token depois de salvar e nunca pode marcar um pedido como pago.
 - O endpoint exige uma conta de vendedor já cadastrada. Eventos desconhecidos são ignorados sem liberar pedidos.
