@@ -1,7 +1,7 @@
 BEGIN;
 CREATE TABLE IF NOT EXISTS mercadopago_merchant_accounts (
  store_id VARCHAR(120) PRIMARY KEY,
- provider_user_id VARCHAR(80) NOT NULL UNIQUE,
+ provider_user_id VARCHAR(80) NOT NULL,
  public_key TEXT NOT NULL,
  access_token_ciphertext BYTEA NOT NULL,
  access_token_iv BYTEA NOT NULL,
@@ -20,6 +20,7 @@ ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN refresh_token_iv DROP NOT
 ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN refresh_token_tag DROP NOT NULL;
 ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN expires_at DROP NOT NULL;
 ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS public_key TEXT;
+ALTER TABLE mercadopago_merchant_accounts DROP CONSTRAINT IF EXISTS mercadopago_merchant_accounts_provider_user_id_key;
 CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
  event_key VARCHAR(160) PRIMARY KEY,
  payment_id VARCHAR(80) NOT NULL,
