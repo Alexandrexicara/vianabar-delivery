@@ -245,69 +245,89 @@
 })();
 
 
-/* Delivery do comerciante: atalhos pequenos, redondos e alinhados no cabeçalho. */
+/* Atalhos da loja delivery: mesma navegação, visual compacto inspirado no cabeçalho do Totem. */
 (() => {
   if (!/\/delivery\.html$/i.test(location.pathname)) return;
   const css = document.createElement('style');
   css.textContent = `
     #establishmentHeader.dd-merchant-header-compact{
-      display:flex!important;flex-direction:column!important;align-items:stretch!important;
-      justify-content:flex-start!important;gap:10px!important;text-align:left!important;
-      padding:12px!important
+      display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;
+      align-items:center!important;gap:7px 12px!important;
+      padding:8px 14px!important;margin-bottom:14px!important;
+      border-radius:10px!important;text-align:left!important;
+      box-shadow:0 3px 12px rgba(0,0,0,.1)!important
     }
     #establishmentHeader.dd-merchant-header-compact #establishmentLogo{
-      width:100%;flex:0 0 auto!important
+      display:flex!important;align-items:center!important;justify-content:flex-start!important;
+      min-width:0!important;gap:8px!important;margin:0!important
     }
+    #establishmentHeader.dd-merchant-header-compact #establishmentName{font-size:15px!important;line-height:1.1!important}
+    #establishmentHeader.dd-merchant-header-compact #establishmentTagline{font-size:10px!important;margin-top:2px!important}
     #establishmentHeader.dd-merchant-header-compact .establishment-info{
-      width:100%;max-width:none!important;text-align:left!important;
-      display:flex;flex-wrap:wrap;gap:5px 14px;font-size:11px!important
+      display:flex!important;flex-direction:column!important;align-items:flex-end!important;
+      gap:2px!important;width:auto!important;max-width:45%!important;
+      margin:0!important;font-size:10px!important;text-align:right!important
     }
     #establishmentHeader .dd-store-shortcuts{
-      width:100%;display:flex!important;align-items:center!important;justify-content:space-between!important;
-      gap:6px!important;margin:2px 0 0!important;padding:7px!important;
-      background:rgba(255,255,255,.16)!important;border:1px solid rgba(255,255,255,.24)!important;
-      border-radius:14px!important;overflow-x:auto!important;overflow-y:hidden!important;
-      scrollbar-width:none
+      grid-column:1/-1!important;width:100%!important;min-width:0!important;
+      display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
+      align-items:center!important;justify-content:flex-start!important;
+      gap:8px!important;margin:0!important;padding:5px 0 0!important;
+      border:0!important;border-top:1px solid rgba(255,255,255,.24)!important;
+      border-radius:0!important;background:transparent!important;
+      box-shadow:none!important;overflow-x:auto!important;overflow-y:hidden!important;
+      scrollbar-width:none!important
     }
-    #establishmentHeader .dd-store-shortcuts::-webkit-scrollbar{display:none}
+    #establishmentHeader .dd-store-shortcuts::-webkit-scrollbar{display:none!important}
     #establishmentHeader .dd-store-shortcuts .delivery-card{
-      flex:1 0 auto!important;min-width:0!important;display:inline-flex!important;
-      flex-direction:row!important;align-items:center!important;justify-content:center!important;
-      gap:6px!important;padding:4px 9px!important;margin:0!important;
-      min-height:38px!important;border:0!important;border-radius:999px!important;
-      background:rgba(255,255,255,.94)!important;box-shadow:none!important;
-      color:#25313a!important;text-align:left!important
+      flex:0 0 auto!important;display:inline-flex!important;flex-direction:row!important;
+      align-items:center!important;justify-content:flex-start!important;
+      gap:5px!important;min-width:0!important;min-height:28px!important;
+      margin:0!important;padding:2px 5px!important;border:0!important;
+      border-radius:0!important;background:transparent!important;
+      box-shadow:none!important;color:inherit!important;text-align:left!important;
+      white-space:nowrap!important
     }
-    #establishmentHeader .dd-store-shortcuts .delivery-card:hover{transform:none!important;box-shadow:0 2px 8px #0002!important}
+    #establishmentHeader .dd-store-shortcuts .delivery-card:hover{
+      transform:none!important;box-shadow:none!important;background:rgba(255,255,255,.12)!important
+    }
     #establishmentHeader .dd-store-shortcuts .delivery-icon{
-      width:27px!important;height:27px!important;min-width:27px!important;
-      display:grid!important;place-items:center!important;margin:0!important;
-      border-radius:50%!important;background:#f0f2f4!important;
-      color:#263746!important;font-size:14px!important;line-height:1!important
+      display:inline-flex!important;align-items:center!important;justify-content:center!important;
+      flex:0 0 22px!important;width:22px!important;height:22px!important;
+      min-width:22px!important;margin:0!important;padding:0!important;
+      border:0!important;border-radius:50%!important;
+      background:rgba(255,255,255,.18)!important;color:inherit!important;
+      font-size:12px!important;line-height:1!important
     }
     #establishmentHeader .dd-store-shortcuts .delivery-card h3{
-      margin:0!important;font-size:11px!important;line-height:1.1!important;
-      white-space:nowrap!important;color:#263746!important
+      display:inline!important;margin:0!important;padding:0!important;
+      color:inherit!important;font-size:11px!important;font-weight:600!important;
+      line-height:1.1!important;white-space:nowrap!important
     }
     #establishmentHeader .dd-store-shortcuts .delivery-card p{display:none!important}
     @media(max-width:600px){
-      #establishmentHeader.dd-merchant-header-compact{padding:9px!important;gap:8px!important}
-      #establishmentHeader .dd-store-shortcuts{justify-content:flex-start!important;gap:5px!important;padding:5px!important}
-      #establishmentHeader .dd-store-shortcuts .delivery-card{padding:4px 7px!important;gap:5px!important;min-height:34px!important}
-      #establishmentHeader .dd-store-shortcuts .delivery-icon{width:24px!important;height:24px!important;min-width:24px!important;font-size:12px!important}
+      #establishmentHeader.dd-merchant-header-compact{
+        grid-template-columns:minmax(0,1fr)!important;gap:6px!important;padding:8px 10px!important
+      }
+      #establishmentHeader.dd-merchant-header-compact .establishment-info{
+        max-width:100%!important;align-items:flex-start!important;text-align:left!important
+      }
+      #establishmentHeader .dd-store-shortcuts{gap:5px!important;padding-top:5px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-card{gap:4px!important;padding:2px 4px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-icon{
+        flex-basis:20px!important;width:20px!important;height:20px!important;min-width:20px!important;font-size:11px!important
+      }
       #establishmentHeader .dd-store-shortcuts .delivery-card h3{font-size:10px!important}
     }
   `;
   document.head.appendChild(css);
   function compactShortcuts(){
     const header=document.getElementById('establishmentHeader');
-    const shortcuts=document.querySelector('.delivery-options');
+    const shortcuts=document.querySelector('section.delivery-options');
     if(!header||!shortcuts||shortcuts.dataset.compactHeader==='1')return;
     header.classList.add('dd-merchant-header-compact');
     shortcuts.classList.add('dd-store-shortcuts');
-    const info=header.querySelector('.establishment-info');
-    if(info&&info.parentNode===header)info.insertAdjacentElement('afterend',shortcuts);
-    else header.appendChild(shortcuts);
+    header.appendChild(shortcuts);
     shortcuts.dataset.compactHeader='1';
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',compactShortcuts,{once:true});
