@@ -1,54 +1,59 @@
-# Mercado Pago — conexão por estabelecimento
+# Mercado Pago — credenciais individuais por estabelecimento
 
-## Fluxo implementado nesta branch
+## Como funciona
 
-- Cada comerciante conecta a própria conta Mercado Pago pelo OAuth oficial.
-- O backend recebe access token e refresh token no callback e armazena ambos cifrados com AES-256-GCM no Neon, vinculados ao `store_id`.
-- O comerciante escolhe Mercado Pago ou Ovi/Woovi como provedor Pix no painel.
-- Para Mercado Pago, o backend cria uma preferência Checkout Pro com valor recalculado no servidor e referência única do pedido.
-- O cliente é encaminhado ao checkout hospedado pelo Mercado Pago.
-- O webhook valida a assinatura HMAC, consulta o pagamento na API usando o token da conta vendedora, confere vendedor, referência, moeda e valor; somente `approved` marca o pedido como pago e emite o evento de liberação.
-- Tokens são renovados usando refresh token quando estão próximos do vencimento.
-- A Woovi continua como opção alternativa sem alteração no fluxo de cobrança.
+- Cada comerciante usa a própria conta Mercado Pago, PF ou PJ, para receber os pagamentos dos clientes.
+- No painel da própria loja, o comerciante informa a Public Key e o Access Token gerados para sua conta no Mercado Pago Developers.
+- O backend valida o Access Token chamando a API oficial /users/me e confirma qual conta é a titular.
+- O Access Token é criptografado com AES-256-GCM e salvo no Neon, vinculado ao store_id. A Public Key é armazenada junto da mesma loja.
+- O comerciante não informa senha de login do Mercado Pago e não precisa usar uma conta da plataforma.
+- O checkout é criado com o Access Token da loja correspondente. O dinheiro é recebido na conta Mercado Pago dessa loja.
+- O webhook é tratado como aviso: o backend consulta o pagamento diretamente na API oficial com o Access Token da conta vendedora e só libera o pedido se vendedor, referência, moeda, valor e status aprovado forem correspondentes.
+- A integração não depende de Client ID, Client Secret, OAuth ou segredo global de webhook da plataforma.
+- A Woovi permanece disponível como alternativa, se o comerciante optar por ela.
 
-## Variáveis necessárias no Render
+## O que o comerciante precisa obter
 
-Configurar no serviço backend:
+1. Ter uma conta Mercado Pago ativa (PF ou PJ).
+2. Acessar https://www.mercadopago.com.br/developers/panel.
+3. Criar/selecionar uma aplicação na própria conta, se o painel solicitar.
+4. Abrir a seção de credenciais e copiar a Public Key e o Access Token da mesma modalidade (teste ou produção).
+5. Colar os dois valores no painel do Delivery Day e clicar em “Validar e salvar credenciais”.
 
-- `MERCADOPAGO_CLIENT_ID`: Application ID da aplicação Mercado Pago da plataforma.
-- `MERCADOPAGO_CLIENT_SECRET`: Client Secret da mesma aplicação.
-- `MERCADOPAGO_REDIRECT_URI`: URL exata cadastrada na aplicação: `https://vianabar-delivery.onrender.com/mercadopago/oauth/callback`.
-- `MERCADOPAGO_WEBHOOK_SECRET`: chave secreta de assinatura dos Webhooks da aplicação.
-- `MERCADOPAGO_PKCE_ENABLED`: `true` somente depois de habilitar PKCE nas configurações da aplicação Mercado Pago; o padrão é desativado.
-- `PUBLIC_API_URL`: `https://vianabar-delivery.onrender.com` (opcional; esse é o padrão).
-- `MERCADOPAGO_BACK_URL`: URL HTTPS do frontend para retorno do checkout (opcional; padrão `https://delivery-day.netlify.app/`).
-- `MERCADOPAGO_FRONTEND_URL`: URL base do frontend para retornar o comerciante após autorizar (opcional; padrão `https://delivery-day.netlify.app`).
-- `PAYMENT_CREDENTIALS_ENCRYPTION_KEY`: chave de 32 bytes já usada para cifrar credenciais de pagamento; deve permanecer estável.
+Nunca solicitar senha de login, código SMS, código de autenticação ou acesso à conta do comerciante.
 
-## Configuração no painel Mercado Pago
+## Variáveis no Render
 
-1. Criar/selecionar a aplicação de marketplace no painel de desenvolvedores.
-2. Habilitar OAuth e cadastrar exatamente a URL de retorno indicada acima. Para proteção adicional, habilitar também PKCE (S256) na aplicação e definir `MERCADOPAGO_PKCE_ENABLED=true` no Render; o verificador é armazenado cifrado e usado uma única vez no callback.
-3. Configurar Webhooks para eventos de pagamento, apontando para `https://vianabar-delivery.onrender.com/mercadopago/webhook`.
-4. Copiar a chave secreta dos Webhooks para `MERCADOPAGO_WEBHOOK_SECRET`.
-5. Configurar as credenciais da aplicação no Render, manter `PAYMENT_CREDENTIALS_ENCRYPTION_KEY` estável e definir `MERCADOPAGO_FRONTEND_URL=https://delivery-day.netlify.app`. Se PKCE estiver habilitado no painel, também definir `MERCADOPAGO_PKCE_ENABLED=true`.
-6. Fazer o deploy do backend e aguardar a inicialização.
-7. O comerciante entra no painel do estabelecimento, escolhe Mercado Pago e clica em “Conectar minha conta Mercado Pago”. A autorização acontece no domínio oficial do Mercado Pago.
+Não criar variáveis MERCADOPAGO_CLIENT_ID, MERCADOPAGO_CLIENT_SECRET, MERCADOPAGO_REDIRECT_URI, MERCADOPAGO_WEBHOOK_SECRET ou MERCADOPAGO_PKCE_ENABLED. As credenciais são individuais por loja e ficam no Neon.
 
-## Limites importantes
+Manter a variável já existente:
+- PAYMENT_CREDENTIALS_ENCRYPTION_KEY: chave estável de 32 bytes usada para criptografar credenciais de pagamento. Não alterar nem substituir.
 
-- Esta integração implementa checkout e confirmação automática de pagamento; não implementa Split 1:N.
-- O Split 1:N continua condicionado à liberação comercial específica do Mercado Pago. Ter CNPJ não garante essa liberação.
-- O checkout Mercado Pago não deve ser anunciado como pulverização automática entre comerciante, plataforma e motoboy.
-- A confirmação do pedido e os repasses financeiros são processos separados.
-- O serviço antigo de obrigações de motoboy registra vencimentos/lotes, mas não executa uma transferência bancária real. O código atualmente registra vencimento 24 horas após a entrega. Não existe nesta implementação comprovação de prazo semanal da plataforma, prazo de 48 horas para motoboy ou bloqueio automático por inadimplência.
-- Não remover nem apagar as tabelas históricas Sicoob sem uma migração de dados planejada. Elas não são usadas pelo novo checkout Mercado Pago.
-- Não marcar repasse como pago sem confirmação autenticada do provedor de transferência.
+Variáveis públicas opcionais:
+- PUBLIC_API_URL: https://vianabar-delivery.onrender.com (padrão).
+- MERCADOPAGO_BACK_URL: endereço HTTPS para retorno após checkout (padrão https://delivery-day.netlify.app/).
+
+## Webhook e segurança
+
+- URL configurada nas preferências: https://vianabar-delivery.onrender.com/mercadopago/webhook.
+- O webhook recebe o ID do pagamento e o ID do vendedor; o backend localiza uma credencial daquela conta e consulta GET /v1/payments/{id} na API oficial.
+- A notificação sozinha nunca confirma pagamento. A confirmação depende da resposta autenticada da API Mercado Pago e da conciliação com o pedido no Neon.
+- O backend confere collector_id, external_reference, BRL, valor em centavos e status approved.
+- O navegador nunca recebe o Access Token depois de salvar e nunca pode marcar um pedido como pago.
+- O endpoint exige uma conta de vendedor já cadastrada. Eventos desconhecidos são ignorados sem liberar pedidos.
 
 ## Antes de produção
 
-- Definir as credenciais da aplicação e a URL de retorno no painel Mercado Pago.
-- Configurar as variáveis do Render.
-- Fazer autorização OAuth com uma conta de teste.
-- Criar pedido Pix de teste e confirmar que o webhook chega e libera somente o pedido correspondente.
-- Fazer teste de ponta a ponta com pagamento real de baixo valor antes de habilitar para todos.
+1. Fazer deploy do backend e aguardar a inicialização do schema.
+2. Cadastrar credenciais de uma conta de teste e validar a conta no painel do comerciante.
+3. Criar um pedido de teste e concluir o checkout.
+4. Confirmar que a notificação chega e que a consulta autenticada confirma somente o pedido e a loja correspondentes.
+5. Testar rejeição, cancelamento e notificações duplicadas.
+6. Só então cadastrar credenciais de produção e fazer teste real de baixo valor.
+
+## Limites
+
+- Esta implementação cria Checkout Pro e confirma pagamentos. Não implementa Split 1:N nem repasse automático da comissão da plataforma ou do motoboy.
+- A confirmação do pedido e os repasses financeiros são processos separados.
+- Não marcar transferência como paga sem confirmação do provedor de transferência.
+- Não apagar as tabelas históricas do Sicoob sem migração de dados planejada.
