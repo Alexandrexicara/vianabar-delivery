@@ -19,6 +19,7 @@ Configurar no serviço backend:
 - `MERCADOPAGO_CLIENT_SECRET`: Client Secret da mesma aplicação.
 - `MERCADOPAGO_REDIRECT_URI`: URL exata cadastrada na aplicação: `https://vianabar-delivery.onrender.com/mercadopago/oauth/callback`.
 - `MERCADOPAGO_WEBHOOK_SECRET`: chave secreta de assinatura dos Webhooks da aplicação.
+- `MERCADOPAGO_PKCE_ENABLED`: `true` somente depois de habilitar PKCE nas configurações da aplicação Mercado Pago; o padrão é desativado.
 - `PUBLIC_API_URL`: `https://vianabar-delivery.onrender.com` (opcional; esse é o padrão).
 - `MERCADOPAGO_BACK_URL`: URL HTTPS do frontend para retorno do checkout (opcional; padrão `https://delivery-day.netlify.app/`).
 - `PAYMENT_CREDENTIALS_ENCRYPTION_KEY`: chave de 32 bytes já usada para cifrar credenciais de pagamento; deve permanecer estável.
@@ -26,7 +27,7 @@ Configurar no serviço backend:
 ## Configuração no painel Mercado Pago
 
 1. Criar/selecionar a aplicação de marketplace no painel de desenvolvedores.
-2. Habilitar OAuth e cadastrar exatamente a URL de retorno indicada acima.
+2. Habilitar OAuth e cadastrar exatamente a URL de retorno indicada acima. Para proteção adicional, habilitar também PKCE (S256) na aplicação e definir `MERCADOPAGO_PKCE_ENABLED=true` no Render; o verificador é armazenado cifrado e usado uma única vez no callback.
 3. Configurar Webhooks para eventos de pagamento, apontando para `https://vianabar-delivery.onrender.com/mercadopago/webhook`.
 4. Copiar a chave secreta dos Webhooks para `MERCADOPAGO_WEBHOOK_SECRET`.
 5. Configurar as quatro variáveis principais no Render e fazer novo deploy.
