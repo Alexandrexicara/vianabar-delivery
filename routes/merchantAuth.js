@@ -3,6 +3,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { Pool } = require('pg');
+const mercadoPago = require('../services/mercadoPagoService');
 
 const router = express.Router();
 const pool = new Pool({
@@ -111,44 +112,66 @@ router.post('/register', async (req, res) => {
   const storeId = cleanStoreId(req.body?.storeId);
   const email = cleanEmail(req.body?.email);
   const password = String(req.body?.password || '');
+  const mpCredentials = req.body?.mercadoPago && typeof req.body.mercadoPago === 'object' ? req.body.mercadoPago : {};
+  const publicKey = String(mpCredentials.publicKey || '').trim();
+  const accessToken = String(mpCredentials.accessToken || '').trim();
+  const webhookSecret = String(mpCredentials.webhookSecret || '').trim();
   if (!storeId || !email || password.length < 6 || password.length > 200) {
     return res.status(400).json({ success: false, error: 'Informe loja válida, e-mail e senha com pelo menos 6 caracteres.' });
   }
+  if (!publicKey || !accessToken || !webhookSecret) {
+    return res.status(400).json({ success: false, error: 'Para concluir o cadastro, informe a Public Key, o Access Token e a chave secreta dos Webhooks da sua conta Mercado Pago.' });
+  }
   try {
     await ensureSchema();
-    // Cada comerciante pode abrir sua própria loja usando um identificador exclusivo.
-    // O cadastro público não exige código secreto nem pré-cadastro manual.
+    const existingEmail = await pool.query('SELECT id FROM merchant_users WHERE LOWER(email)=LOWER($1) LIMIT 1', [email]);
+    if (existingEmail.rowCount) return res.status(409).json({ success:false, error:'Este e-mail já possui cadastro. Entre com seu e-mail e senha.' });
+    const existingStore = await pool.query('SELECT id FROM merchant_users WHERE store_id=$1 LIMIT 1', [storeId]);
+    if (existingStore.rowCount) return res.status(409).json({ success:false, error:'Já existe uma conta para este estabelecimento. Entre com seu e-mail e senha.' });
+
     const establishment = req.body?.establishment && typeof req.body.establishment === 'object' ? req.body.establishment : {};
     const safeSettings = {
       establishmentName: String(establishment.establishmentName || storeId).slice(0,160),
       adminName: String(establishment.adminName || '').slice(0,160),
       email,
       establishmentPhone: String(establishment.phone || '').slice(0,40),
-      cnpj: String(establishment.cnpj || '').slice(0,24)
+      cnpj: String(establishment.cnpj || '').slice(0,24),
+      paymentProvider: 'mercadopago'
     };
-    await pool.query(
-      `INSERT INTO merchant_settings(store_id,settings) VALUES($1,$2::jsonb)
-       ON CONFLICT(store_id) DO UPDATE SET settings = merchant_settings.settings || EXCLUDED.settings, updated_at = NOW()`,
-      [storeId, JSON.stringify(safeSettings)]
-    );
-    const existingEmail = await pool.query('SELECT id FROM merchant_users WHERE LOWER(email)=LOWER($1) LIMIT 1', [email]);
-    if (existingEmail.rowCount) return res.status(409).json({ success:false, error:'Este e-mail já possui cadastro. Entre com seu e-mail e senha.' });
-    const existingStore = await pool.query('SELECT id FROM merchant_users WHERE store_id=$1 LIMIT 1', [storeId]);
-    if (existingStore.rowCount) return res.status(409).json({ success:false, error:'Já existe uma conta para este estabelecimento. Entre com seu e-mail e senha.' });
+    await pool.query('CREATE TABLE IF NOT EXISTS merchant_settings (store_id VARCHAR(120) PRIMARY KEY, settings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+
     const salt = crypto.randomBytes(16);
     const hash = crypto.scryptSync(password, salt, 64);
     const result = await pool.query(
-      `INSERT INTO merchant_users(store_id,email,password_salt,password_hash)
-       VALUES($1,$2,$3,$4) RETURNING id,store_id,email,role`,
+      'INSERT INTO merchant_users(store_id,email,password_salt,password_hash) VALUES($1,$2,$3,$4) RETURNING id,store_id,email,role',
       [storeId, email, salt.toString('hex'), hash.toString('hex')]
     );
+
+    try {
+      await mercadoPago.verifyAndSaveCredentials(storeId, publicKey, accessToken, webhookSecret);
+      await pool.query(
+        'INSERT INTO merchant_settings(store_id,settings) VALUES($1,$2::jsonb) ON CONFLICT(store_id) DO UPDATE SET settings=merchant_settings.settings || EXCLUDED.settings, updated_at=NOW()',
+        [storeId, JSON.stringify(safeSettings)]
+      );
+    } catch (credentialError) {
+      await pool.query('DELETE FROM merchant_users WHERE id=$1', [result.rows[0].id]).catch(() => {});
+      await pool.query('DELETE FROM merchant_settings WHERE store_id=$1', [storeId]).catch(() => {});
+      await mercadoPago.pool.query('DELETE FROM mercadopago_merchant_accounts WHERE store_id=$1', [storeId]).catch(() => {});
+      const rejected = Boolean(credentialError.response && credentialError.response.status >= 400 && credentialError.response.status < 500) ||
+        /inválida|precisam ser da mesma modalidade|Informe a chave secreta/i.test(String(credentialError.message || ''));
+      const message = credentialError.response?.status === 401 || credentialError.response?.status === 403
+        ? 'Access Token recusado pelo Mercado Pago. Confira se as credenciais são da mesma conta.'
+        : String(credentialError.message || 'Não foi possível validar as credenciais Mercado Pago.');
+      return res.status(rejected ? 422 : 500).json({ success:false, error:message });
+    }
+
     attempts.delete(ip);
     setSession(res, result.rows[0]);
-    res.status(201).json({ success:true, merchant:{ email, storeId } });
+    return res.status(201).json({ success:true, merchant:{ email, storeId }, paymentProvider:'mercadopago' });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ success:false, error:'Já existe um administrador cadastrado para esta loja.' });
     console.error('[MERCHANT-AUTH] register:', error.message);
-    res.status(500).json({ success:false, error:'Não foi possível concluir o cadastro do comerciante.' });
+    return res.status(500).json({ success:false, error:'Não foi possível concluir o cadastro do comerciante.' });
   }
 });
 
