@@ -14,8 +14,14 @@ router.get('/connect', requireMerchant, async (req,res) => {
     const c=mp.credentials();
     const state=crypto.randomBytes(32).toString('hex');
     const hash=crypto.createHash('sha256').update(state).digest('hex');
+    const pkceEnabled=String(process.env.MERCADOPAGO_PKCE_ENABLED||'').toLowerCase()==='true';
+    const pkce=pkceEnabled?mp.createPkce():null;
+    const encryptedVerifier=pkce?mp.encryptValue(pkce.verifier):null;
     await mp.pool.query('DELETE FROM mercadopago_oauth_states WHERE expires_at<NOW()');
-    await mp.pool.query('INSERT INTO mercadopago_oauth_states(state_hash,store_id,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[hash,req.merchant.storeId]);
+    await mp.pool.query(`INSERT INTO mercadopago_oauth_states
+      (state_hash,store_id,expires_at,code_verifier_ciphertext,code_verifier_iv,code_verifier_tag)
+      VALUES($1,$2,NOW()+INTERVAL '10 minutes',$3,$4,$5)`,
+      [hash,req.merchant.storeId,encryptedVerifier?.data||null,encryptedVerifier?.iv||null,encryptedVerifier?.tag||null]);
     const url=new URL('https://auth.mercadopago.com/authorization');
     url.searchParams.set('client_id',c.clientId);
     url.searchParams.set('response_type','code');
@@ -23,6 +29,10 @@ router.get('/connect', requireMerchant, async (req,res) => {
     url.searchParams.set('state',state);
     url.searchParams.set('redirect_uri',c.redirectUri);
     url.searchParams.set('scope','offline_access write read');
+    if(pkce) {
+      url.searchParams.set('code_challenge',pkce.challenge);
+      url.searchParams.set('code_challenge_method','S256');
+    }
     return res.redirect(url.toString());
   } catch(error) {
     console.error('[MERCADOPAGO] Início OAuth:',error.message);
@@ -38,10 +48,19 @@ router.get('/oauth/callback', async (req,res) => {
     const state=String(req.query.state||'');
     if(!code || !/^[a-f0-9]{64}$/i.test(state)) return res.redirect(fail);
     const hash=crypto.createHash('sha256').update(state).digest('hex');
-    const saved=await mp.pool.query('DELETE FROM mercadopago_oauth_states WHERE state_hash=$1 AND expires_at>NOW() RETURNING store_id',[hash]);
+    const saved=await mp.pool.query(`DELETE FROM mercadopago_oauth_states
+      WHERE state_hash=$1 AND expires_at>NOW()
+      RETURNING store_id,code_verifier_ciphertext,code_verifier_iv,code_verifier_tag`,[hash]);
     if(!saved.rowCount) return res.redirect(fail);
-    const token=await mp.exchangeToken({grant_type:'authorization_code',code});
-    await mp.saveAccount(saved.rows[0].store_id,token);
+    const stateRow=saved.rows[0];
+    const tokenRequest={grant_type:'authorization_code',code,state};
+    if(stateRow.code_verifier_ciphertext) {
+      tokenRequest.code_verifier=mp.decryptValue({ciphertext:stateRow.code_verifier_ciphertext,iv:stateRow.code_verifier_iv,tag:stateRow.code_verifier_tag});
+    } else if(String(process.env.MERCADOPAGO_PKCE_ENABLED||'').toLowerCase()==='true') {
+      throw new Error('PKCE estava habilitado, mas o verificador desta autorização não foi encontrado.');
+    }
+    const token=await mp.exchangeToken(tokenRequest);
+    await mp.saveAccount(stateRow.store_id,token);
     return res.redirect('/merchant-dashboard.html?mercadopago=connected#recebimentos-pagamentos');
   } catch(error) {
     console.error('[MERCADOPAGO] Callback OAuth:',error.response?.data||error.message);
