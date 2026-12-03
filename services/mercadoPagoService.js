@@ -1,5 +1,4 @@
 'use strict';
-
 const crypto = require('crypto');
 const axios = require('axios');
 const { Pool } = require('pg');
@@ -10,13 +9,13 @@ const pool = new Pool({
   max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000
 });
 const API = 'https://api.mercadopago.com';
-
 let schemaPromise;
+
 async function ensureSchema() {
   if (!schemaPromise) schemaPromise = pool.query(\`
     CREATE TABLE IF NOT EXISTS mercadopago_merchant_accounts (
       store_id VARCHAR(120) PRIMARY KEY,
-      provider_user_id VARCHAR(80) NOT NULL UNIQUE,
+      provider_user_id VARCHAR(80) NOT NULL,
       public_key TEXT NOT NULL,
       access_token_ciphertext BYTEA NOT NULL,
       access_token_iv BYTEA NOT NULL,
@@ -35,6 +34,7 @@ async function ensureSchema() {
     ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN refresh_token_tag DROP NOT NULL;
     ALTER TABLE mercadopago_merchant_accounts ALTER COLUMN expires_at DROP NOT NULL;
     ALTER TABLE mercadopago_merchant_accounts ADD COLUMN IF NOT EXISTS public_key TEXT;
+    ALTER TABLE mercadopago_merchant_accounts DROP CONSTRAINT IF EXISTS mercadopago_merchant_accounts_provider_user_id_key;
     CREATE TABLE IF NOT EXISTS mercadopago_webhook_events (
       event_key VARCHAR(160) PRIMARY KEY,
       payment_id VARCHAR(80) NOT NULL,
@@ -63,7 +63,6 @@ function openSecret(data, iv, tag) {
   decipher.setAuthTag(Buffer.from(tag));
   return Buffer.concat([decipher.update(Buffer.from(data)), decipher.final()]).toString('utf8');
 }
-
 function validCredential(value, label) {
   const text = String(value || '').trim();
   if (!text || text.length > 500 || !/^(APP_USR|TEST)-[A-Za-z0-9_-]+$/.test(text)) {
@@ -71,15 +70,12 @@ function validCredential(value, label) {
   }
   return text;
 }
-
 async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInput) {
   await ensureSchema();
   const publicKey = validCredential(publicKeyInput, 'Public Key');
   const accessToken = validCredential(accessTokenInput, 'Access Token');
-  // A validação consulta a API oficial: não basta aceitar uma chave digitada no formulário.
   const response = await axios.get(API + '/users/me', {
-    timeout: 15000,
-    headers: { Authorization: 'Bearer ' + accessToken }
+    timeout: 15000, headers: { Authorization: 'Bearer ' + accessToken }
   });
   const userId = String(response.data?.id || '');
   if (!userId) throw new Error('O Mercado Pago não identificou a conta vinculada ao Access Token.');
@@ -89,18 +85,15 @@ async function verifyAndSaveCredentials(storeId, publicKeyInput, accessTokenInpu
       (store_id,provider_user_id,public_key,access_token_ciphertext,access_token_iv,access_token_tag,status,updated_at)
      VALUES($1,$2,$3,$4,$5,$6,'active',NOW())
      ON CONFLICT(store_id) DO UPDATE SET
-       provider_user_id=EXCLUDED.provider_user_id,
-       public_key=EXCLUDED.public_key,
+       provider_user_id=EXCLUDED.provider_user_id, public_key=EXCLUDED.public_key,
        access_token_ciphertext=EXCLUDED.access_token_ciphertext,
-       access_token_iv=EXCLUDED.access_token_iv,
-       access_token_tag=EXCLUDED.access_token_tag,
+       access_token_iv=EXCLUDED.access_token_iv, access_token_tag=EXCLUDED.access_token_tag,
        refresh_token_ciphertext=NULL,refresh_token_iv=NULL,refresh_token_tag=NULL,
        expires_at=NULL,status='active',last_error=NULL,updated_at=NOW()\`,
-    [storeId, userId, publicKey, encrypted.data, encrypted.iv, encrypted.tag]
+    [storeId,userId,publicKey,encrypted.data,encrypted.iv,encrypted.tag]
   );
-  return { userId, nickname: String(response.data.nickname || ''), email: String(response.data.email || '') };
+  return { userId, nickname: String(response.data.nickname || '') };
 }
-
 async function getAccount(storeId) {
   await ensureSchema();
   const result = await pool.query(
@@ -110,7 +103,6 @@ async function getAccount(storeId) {
   );
   return result.rows[0] || null;
 }
-
 async function accessTokenForStore(storeId) {
   await ensureSchema();
   const result = await pool.query(
@@ -119,68 +111,46 @@ async function accessTokenForStore(storeId) {
   );
   const account = result.rows[0];
   if (!account) throw new Error('Este estabelecimento ainda não cadastrou as credenciais do Mercado Pago.');
-  return { token: openSecret(account.access_token_ciphertext, account.access_token_iv, account.access_token_tag), account };
+  return { token: openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag), account };
 }
-
 async function createPreference({ storeId, orderId, amountCents, description }) {
-  await ensureSchema();
   const { token } = await accessTokenForStore(storeId);
   const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\\/$/, '');
   const body = {
-    items: [{
-      id: String(orderId),
-      title: String(description || ('Pedido Delivery Day ' + orderId)).slice(0, 250),
-      quantity: 1,
-      currency_id: 'BRL',
-      unit_price: Number(amountCents) / 100
-    }],
-    external_reference: String(orderId),
-    metadata: { store_id: String(storeId), order_id: String(orderId) },
-    notification_url: base + '/mercadopago/webhook'
+    items: [{ id:String(orderId), title:String(description || ('Pedido Delivery Day ' + orderId)).slice(0,250),
+      quantity:1, currency_id:'BRL', unit_price:Number(amountCents)/100 }],
+    external_reference:String(orderId),
+    metadata:{ store_id:String(storeId), order_id:String(orderId) },
+    notification_url:base + '/mercadopago/webhook'
   };
   const back = String(process.env.MERCADOPAGO_BACK_URL || 'https://delivery-day.netlify.app/').trim();
   if (/^https:\\/\\//i.test(back)) {
-    body.back_urls = { success: back, pending: back, failure: back };
+    body.back_urls = { success:back, pending:back, failure:back };
     body.auto_return = 'approved';
   }
-  const response = await axios.post(API + '/checkout/preferences', body, {
-    timeout: 20000,
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  const response = await axios.post(API + '/checkout/preferences',body,{
+    timeout:20000,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}
   });
   const url = response.data?.init_point;
   if (!url || !/^https:\\/\\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido.');
-  return {
-    preferenceId: String(response.data.id),
-    paymentLinkUrl: url,
-    sandboxPaymentLinkUrl: response.data.sandbox_init_point || null,
-    payload: response.data
-  };
+  return { preferenceId:String(response.data.id),paymentLinkUrl:url,sandboxPaymentLinkUrl:response.data.sandbox_init_point||null,payload:response.data };
 }
-
 async function tokenForSeller(sellerId) {
   await ensureSchema();
   const result = await pool.query(
     \`SELECT store_id,access_token_ciphertext,access_token_iv,access_token_tag
-     FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'\`,
+     FROM mercadopago_merchant_accounts WHERE provider_user_id=$1 AND status='active'
+     ORDER BY updated_at DESC LIMIT 1\`,
     [String(sellerId || '')]
   );
   if (!result.rowCount) throw new Error('Conta vendedora não cadastrada no Delivery Day.');
   const account = result.rows[0];
-  return {
-    storeId: account.store_id,
-    token: openSecret(account.access_token_ciphertext, account.access_token_iv, account.access_token_tag)
-  };
+  return { storeId:account.store_id,token:openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag) };
 }
-
 async function fetchPayment(paymentId, token) {
-  const response = await axios.get(API + '/v1/payments/' + encodeURIComponent(paymentId), {
-    timeout: 15000,
-    headers: { Authorization: 'Bearer ' + token }
+  const response = await axios.get(API + '/v1/payments/' + encodeURIComponent(paymentId),{
+    timeout:15000,headers:{Authorization:'Bearer '+token}
   });
   return response.data;
 }
-
-module.exports = {
-  pool, ensureSchema, verifyAndSaveCredentials, getAccount, accessTokenForStore,
-  createPreference, tokenForSeller, fetchPayment
-};
+module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokenForSeller,fetchPayment };
