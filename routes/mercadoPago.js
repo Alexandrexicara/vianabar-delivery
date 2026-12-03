@@ -63,6 +63,8 @@ router.get('/status', requireMerchant, async (req, res) => {
 
 router.post('/webhook', async (req, res) => {
   try {
+    const eventType = String(req.body?.type || req.query.type || '').toLowerCase();
+    if (eventType && eventType !== 'payment') return res.status(200).json({ success: true, ignored: true });
     const paymentId = String(req.query['data.id'] || req.body?.data?.id || '').trim();
     const sellerId = String(req.body?.user_id || req.query.user_id || '').trim();
     if (!paymentId || !sellerId) return res.status(200).json({ success: true, ignored: true });
@@ -91,7 +93,7 @@ router.post('/webhook', async (req, res) => {
     if (!tx.rowCount) return res.status(200).json({ success: true, ignored: true });
     const row = tx.rows[0];
     const eventKey = String(payment.id) + ':' + String(payment.status || 'unknown');
-    const inserted = await mp.pool.query(
+    await mp.pool.query(
       `INSERT INTO mercadopago_webhook_events(event_key,payment_id,payload)
        VALUES($1,$2,$3::jsonb) ON CONFLICT(event_key) DO NOTHING RETURNING event_key`,
       [eventKey, paymentId, JSON.stringify(payment)]
@@ -113,6 +115,7 @@ router.post('/webhook', async (req, res) => {
     }
 
     if (payment.status === 'approved') {
+      let shouldEmitPaid = false;
       const client = await mp.pool.connect();
       try {
         await client.query('BEGIN');
@@ -121,6 +124,7 @@ router.post('/webhook', async (req, res) => {
           [row.id]
         );
         if (locked.rows[0]?.status !== 'paid') {
+          shouldEmitPaid = true;
           await client.query(
             `UPDATE cardapio_payment_transactions
              SET status='paid',provider_charge_id=$2,paid_at=COALESCE(paid_at,NOW()),provider_payload=$3::jsonb,updated_at=NOW()
@@ -139,6 +143,7 @@ router.post('/webhook', async (req, res) => {
         throw error;
       } finally { client.release(); }
 
+      if (shouldEmitPaid) {
       const order = await mp.pool.query(
         `SELECT id,store_id,order_type,customer_name,customer_phone,table_number,observations,
           subtotal_cents,total_cents,delivery_fee_cents,platform_fee_cents,delivery_data,status,payment_method,created_at
@@ -168,6 +173,7 @@ router.post('/webhook', async (req, res) => {
           }))
         });
       }
+      }
     } else {
       const status = payment.status === 'rejected' || payment.status === 'cancelled' ? 'failed'
         : payment.status === 'refunded' ? 'refunded' : 'active';
@@ -186,7 +192,7 @@ router.post('/webhook', async (req, res) => {
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error('[MERCADOPAGO-WEBHOOK] Notificação não processada:', error.response?.data || error.message);
-    return res.status(200).json({ success: false, retry: true });
+    return res.status(500).json({ success: false, retry: true });
   }
 });
 
