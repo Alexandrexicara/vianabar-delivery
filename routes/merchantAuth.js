@@ -138,7 +138,7 @@ router.post('/register', async (req, res) => {
       cnpj: String(establishment.cnpj || '').slice(0,24),
       paymentProvider: 'mercadopago'
     };
-    await pool.query('CREATE TABLE IF NOT EXISTS merchant_settings (store_id VARCHAR(120) PRIMARY KEY, settings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+    await pool.query("CREATE TABLE IF NOT EXISTS merchant_settings (store_id VARCHAR(120) PRIMARY KEY, settings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
 
     const salt = crypto.randomBytes(16);
     const hash = crypto.scryptSync(password, salt, 64);
