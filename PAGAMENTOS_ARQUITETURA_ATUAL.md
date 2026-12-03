@@ -13,11 +13,11 @@ Cada estabelecimento usa um único provedor de recebimento por vez. O pedido car
 ## 2. Checkout Mercado Pago
 
 1. O comerciante cria/usa sua própria conta Mercado Pago e obtém a Public Key e o Access Token no Mercado Pago Developers.
-2. No painel do Delivery Day, informa as duas credenciais. O backend valida o Access Token por meio de GET /users/me e associa o ID da conta ao store_id.
-3. O Access Token é armazenado criptografado no Neon; nunca é devolvido ao navegador nem colocado em variáveis globais do Render.
+2. No painel do Delivery Day, informa a Public Key, o Access Token e a chave secreta dos Webhooks da própria aplicação. O backend valida o Access Token por meio de GET /users/me e associa o ID da conta ao store_id.
+3. O Access Token e o segredo de Webhooks são armazenados criptografados no Neon; nunca é devolvido ao navegador nem colocado em variáveis globais do Render.
 4. O checkout cria uma preferência Checkout Pro usando o Access Token daquela loja, total calculado no servidor e external_reference igual ao ID do pedido.
 5. O cliente conclui o pagamento no ambiente do Mercado Pago; o dinheiro é recebido na conta do comerciante.
-6. A notificação do Mercado Pago é apenas um aviso. O backend consulta o pagamento na API com o Access Token da conta vendedora e confere vendedor, referência, moeda e valor.
+6. A notificação do Mercado Pago é apenas um aviso. O backend valida o HMAC com o segredo individual de Webhooks e consulta o pagamento na API com o Access Token da conta vendedora e confere vendedor, referência, moeda e valor.
 7. O pedido só é marcado como pago quando o status consultado é approved e todos os dados correspondem ao pedido no Neon.
 8. Esta integração não implementa Split 1:N nem transferência automática da comissão ou do motoboy. A confirmação do pedido é separada dos repasses.
 
@@ -55,7 +55,7 @@ Dinheiro e cartão presencial não são cobranças Pix Mercado Pago ou Woovi. O 
 
 ## 6. Proteção de credenciais e webhooks
 
-- Public Key e Access Token do Mercado Pago pertencem ao comerciante; o Access Token é armazenado com AES-256-GCM usando PAYMENT_CREDENTIALS_ENCRYPTION_KEY, que fica somente no ambiente do backend.
+- Public Key, Access Token e segredo de Webhooks do Mercado Pago pertencem ao comerciante; Access Token e segredo de Webhooks são armazenados com AES-256-GCM usando PAYMENT_CREDENTIALS_ENCRYPTION_KEY, que fica somente no ambiente do backend.
 - AppID Woovi por comerciante e a chave Pix da plataforma também são armazenados com AES-256-GCM.
 - Não enviar tokens, AppID ou chave Pix ao HTML, JavaScript público, localStorage ou logs.
 - A notificação do Mercado Pago não é considerada prova de pagamento: o backend consulta a API oficial com o token do vendedor, valida collector_id, pedido, moeda, valor e status approved.
