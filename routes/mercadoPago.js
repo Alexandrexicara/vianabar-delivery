@@ -69,8 +69,9 @@ router.post('/webhook', async (req, res) => {
     const sellerId = String(req.body?.user_id || req.query.user_id || '').trim();
     if (!paymentId || !sellerId) return res.status(200).json({ success: true, ignored: true });
     // A notificação é tratada como aviso: a confirmação vem da consulta autenticada à API do Mercado Pago.
-    const seller = await mp.tokenForSeller(sellerId);
-    if (!mp.verifyWebhookSignature(req, seller.webhookSecret)) {
+    const sellerAccounts = await mp.tokensForSeller(sellerId);
+    const seller = sellerAccounts.find(account => mp.verifyWebhookSignature(req, account.webhookSecret));
+    if (!seller) {
       console.warn('[MERCADOPAGO-WEBHOOK] Assinatura do comerciante inválida.');
       return res.status(401).json({ success: false, error: 'Assinatura do webhook inválida.' });
     }
