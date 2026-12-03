@@ -61,9 +61,9 @@ function credentials() {
 }
 async function exchangeToken(body) {
   const c = credentials();
-  const response = await axios.post(API + '/oauth/token', {
-    ...body, client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: c.redirectUri
-  }, { timeout: 20000, headers: { 'Content-Type': 'application/json' } });
+  const payload = { ...body, client_id: c.clientId, client_secret: c.clientSecret };
+  if (body.grant_type === 'authorization_code') payload.redirect_uri = c.redirectUri;
+  const response = await axios.post(API + '/oauth/token', payload, { timeout: 20000, headers: { 'Content-Type': 'application/json' } });
   return response.data;
 }
 async function saveAccount(storeId, token) {
