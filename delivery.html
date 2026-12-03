@@ -774,6 +774,7 @@
 
         <!-- Métodos de Pagamento -->
         <div id="paymentSection" class="delivery-form" style="display: none;">
+            <div id="deliveryPixConfigNotice" role="alert" style="display:none;background:#fff3cd;border:1px solid #e0a800;color:#664d03;padding:12px;border-radius:8px;margin-bottom:14px;"></div>
             <h2>💳 Forma de Pagamento</h2>
             <p style="text-align: center; color: #666; margin-bottom: 20px;">
                 <i class="fas fa-info-circle"></i> 
@@ -1018,6 +1019,13 @@
             customizationData = loadCustomizations();
             applyCustomizationsToMenu();
             await loadDeliveryMerchantSettings();
+            // Recupera o último endereço escolhido neste navegador para facilitar pedidos seguintes.
+            try {
+                const saved = JSON.parse(localStorage.getItem('deliveryAddresses') || '[]');
+                const lastId = localStorage.getItem('lastDeliveryAddressId');
+                const last = lastId ? saved.find(item => String(item.id) === String(lastId)) : saved[saved.length - 1];
+                if (last) deliveryAddress = last;
+            } catch (error) { console.warn('[DELIVERY] Não foi possível recuperar endereços salvos:', error); }
         });
 
         // Funções principais
@@ -1389,8 +1397,17 @@
 
             // Salvar no localStorage
             let savedAddresses = JSON.parse(localStorage.getItem('deliveryAddresses') || '[]');
-            savedAddresses.push(address);
+            address.id = 'addr_' + Date.now();
+            const duplicateIndex = savedAddresses.findIndex(item =>
+                String(item.cep || '').replace(/\\D/g, '') === String(address.cep).replace(/\\D/g, '') &&
+                String(item.rua || '').trim().toLowerCase() === address.rua.trim().toLowerCase() &&
+                String(item.numero || '').trim().toLowerCase() === address.numero.trim().toLowerCase() &&
+                String(item.bairro || '').trim().toLowerCase() === address.bairro.trim().toLowerCase()
+            );
+            if (duplicateIndex >= 0) { address.id = savedAddresses[duplicateIndex].id || address.id; savedAddresses[duplicateIndex] = address; }
+            else savedAddresses.push(address);
             localStorage.setItem('deliveryAddresses', JSON.stringify(savedAddresses));
+            localStorage.setItem('lastDeliveryAddressId', String(address.id));
 
             deliveryAddress = address;
             calculateDeliveryFee(address);
@@ -1444,6 +1461,8 @@
         async function selectAddress(index) {
             const savedAddresses = JSON.parse(localStorage.getItem('deliveryAddresses') || '[]');
             deliveryAddress = savedAddresses[index];
+            if (!deliveryAddress) { alert('Não foi possível selecionar este endereço. Atualize a lista e tente novamente.'); return; }
+            localStorage.setItem('lastDeliveryAddressId', String(deliveryAddress.id || ''));
             if (!deliveryAddress.location) {
                 deliveryAddress.location = await captureCustomerLocation();
                 if (deliveryAddress.location) {
@@ -1583,8 +1602,14 @@
                 return;
             }
 
-            if (!deliveryAddress && deliveryFee > 0) {
-                alert('Por favor, selecione um endereço de entrega.');
+            if (!deliveryAddress) {
+                alert('Para continuar, cadastre ou selecione um endereço de entrega. Se preferir retirar no local, escolha “Retirada no Local”.');
+                showAddressList();
+                return;
+            }
+            if (deliveryAddress.type !== 'retirada' && (!deliveryAddress.cep || !deliveryAddress.rua || !deliveryAddress.numero || !deliveryAddress.bairro || !deliveryAddress.cidade)) {
+                alert('O endereço selecionado está incompleto. Cadastre ou selecione outro endereço antes de continuar.');
+                showAddressList();
                 return;
             }
 
@@ -1633,7 +1658,10 @@
                 try { await createDeliveryPixOrder(); }
                 catch (error) {
                     console.error('[DELIVERY] Checkout Pix indisponível:',error);
-                    alert(error.message || 'A rota de pagamento Pix ainda não foi implementada ou configurada para este estabelecimento.');
+                    const message = error.message || 'Pix não configurado para este estabelecimento.';
+                    const notice = document.getElementById('deliveryPixConfigNotice');
+                    if (notice) { notice.textContent = message; notice.style.display = 'block'; }
+                    alert(message);
                 }
                 return;
             }
