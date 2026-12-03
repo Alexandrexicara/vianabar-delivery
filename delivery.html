@@ -912,10 +912,14 @@
         async function loadPlatformOrderFee() {
             const response = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {cache:'no-store'});
             const result = await response.json();
-            if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível calcular a taxa da plataforma.');
-            if (!result.configured) throw new Error('A taxa da plataforma ainda não foi configurada no painel administrativo. Entre em contato com o estabelecimento.');
-            platformFee = Math.max(0, Number(result.feeCents || 0) / 100);
-            return true;
+            if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível consultar a taxa da plataforma.');
+            platformFee = result.configured ? Math.max(0, Number(result.feeCents || 0) / 100) : 0;
+            const notice = document.getElementById('deliveryPixConfigNotice');
+            if (notice && !result.configured) {
+                notice.textContent = 'A taxa da plataforma ainda não foi configurada pelo administrador.';
+                notice.style.display = 'block';
+            }
+            return Boolean(result.configured);
         }
 
         function evaluateDeliveryAvailability(settings) {
@@ -1349,9 +1353,7 @@
                 console.error('[DELIVERY] Payment section não encontrada!');
             }
             updateCartSummary();
-            // Valores de frete e taxa permanecem zerados até o cliente confirmar o pagamento.
-            deliveryFee = 0;
-            platformFee = 0;
+            // Mantém no total os valores já calculados ao selecionar o endereço.
         };
 
         // Selecionar método de pagamento
@@ -1410,9 +1412,8 @@
             localStorage.setItem('lastDeliveryAddressId', String(address.id));
 
             deliveryAddress = address;
-            deliveryFee = 0;
-            
-            console.log('[DELIVERY] Endereço salvo. O frete será calculado somente na etapa de pagamento...');
+            await applyDeliveryCharges();
+            console.log('[DELIVERY] Endereço salvo; frete e taxa aplicados ao total.');
             proceedToPayment();
         }
 
@@ -1431,6 +1432,29 @@
             const distancia = address.distancia || 5; // padrão 5km se não especificado
             deliveryFee = taxaFixa + (taxaPorKm * distancia);
             
+            updateCartSummary();
+        }
+
+        // Aplica os valores assim que o cliente salva ou seleciona o endereço.
+        async function applyDeliveryCharges() {
+            if (!deliveryAddress) return;
+            const notice = document.getElementById('deliveryPixConfigNotice');
+            if (notice) notice.style.display = 'none';
+            if (deliveryAddress.type === 'retirada') {
+                deliveryFee = 0;
+            } else {
+                calculateDeliveryFee(deliveryAddress);
+            }
+            try {
+                await loadPlatformOrderFee();
+            } catch (error) {
+                platformFee = 0;
+                if (notice) {
+                    notice.textContent = 'Aviso: taxa da plataforma indisponível no momento. O valor não foi incluído.';
+                    notice.style.display = 'block';
+                }
+                console.error('[DELIVERY] Não foi possível carregar a taxa da plataforma:', error);
+            }
             updateCartSummary();
         }
 
@@ -1470,9 +1494,8 @@
                     localStorage.setItem('deliveryAddresses', JSON.stringify(savedAddresses));
                 }
             }
-            deliveryFee = 0;
-            
-            console.log('[DELIVERY] Endereço selecionado. O frete será calculado somente na etapa de pagamento...');
+            await applyDeliveryCharges();
+            console.log('[DELIVERY] Endereço selecionado; frete e taxa aplicados ao total.');
             proceedToPayment();
         }
 
