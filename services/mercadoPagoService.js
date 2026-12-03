@@ -115,7 +115,8 @@ async function getAccount(storeId) {
   await ensureSchema();
   const result = await pool.query(
     `SELECT store_id,provider_user_id,public_key,status,updated_at,webhook_secret_ciphertext
-     FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'`,
+     FROM mercadopago_merchant_accounts WHERE store_id=$1 AND status='active'
+       AND public_key IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL`,
     [storeId]
   );
   return result.rows[0] || null;
