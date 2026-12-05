@@ -268,21 +268,43 @@
       gap:2px!important;width:auto!important;max-width:45%!important;
       margin:0!important;font-size:10px!important;text-align:right!important
     }
+    #establishmentHeader .dd-shortcuts-wrap{
+      grid-column:1/-1!important;position:relative!important;width:100%!important;min-width:0!important;
+      overflow:hidden!important;padding:0 30px!important
+    }
     #establishmentHeader .dd-store-shortcuts{
-      grid-column:1/-1!important;width:100%!important;min-width:0!important;
+      width:100%!important;min-width:0!important;
       display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
       align-items:center!important;justify-content:flex-start!important;
-      gap:8px!important;margin:0!important;padding:5px 0 0!important;
+      gap:8px!important;margin:0!important;padding:7px 0 5px!important;
       border:0!important;border-top:1px solid rgba(255,255,255,.24)!important;
       border-radius:0!important;background:transparent!important;
       box-shadow:none!important;overflow-x:auto!important;overflow-y:hidden!important;
-      scrollbar-width:none!important
+      scrollbar-width:none!important;scroll-behavior:smooth!important;
+      -webkit-overflow-scrolling:touch!important;overscroll-behavior-x:contain!important
     }
+    #establishmentHeader .dd-shortcuts-arrow{
+      position:absolute!important;top:50%!important;transform:translateY(-35%)!important;
+      z-index:5!important;width:28px!important;height:34px!important;border:0!important;
+      border-radius:9px!important;background:#d4ff00!important;color:#071226!important;
+      font-size:25px!important;font-weight:900!important;line-height:1!important;
+      box-shadow:0 2px 9px rgba(0,0,0,.28)!important;cursor:pointer!important;
+      display:flex!important;align-items:center!important;justify-content:center!important
+    }
+    #establishmentHeader .dd-shortcuts-arrow-left{left:0!important}
+    #establishmentHeader .dd-shortcuts-arrow-right{right:0!important}
+    #establishmentHeader .dd-shortcuts-arrow[hidden]{display:none!important}
+    #establishmentHeader .dd-shortcuts-wrap:before,
+    #establishmentHeader .dd-shortcuts-wrap:after{
+      content:"";position:absolute;top:7px;bottom:5px;width:12px;z-index:2;pointer-events:none
+    }
+    #establishmentHeader .dd-shortcuts-wrap:before{left:28px;background:linear-gradient(90deg,rgba(0,0,0,.18),transparent)}
+    #establishmentHeader .dd-shortcuts-wrap:after{right:28px;background:linear-gradient(270deg,rgba(0,0,0,.18),transparent)}
     #establishmentHeader .dd-store-shortcuts::-webkit-scrollbar{display:none!important}
     #establishmentHeader .dd-store-shortcuts .delivery-card{
       flex:0 0 auto!important;display:inline-flex!important;flex-direction:row!important;
       align-items:center!important;justify-content:flex-start!important;
-      gap:5px!important;min-width:0!important;min-height:28px!important;
+      gap:7px!important;min-width:0!important;min-height:50px!important;
       margin:0!important;padding:2px 5px!important;border:0!important;
       border-radius:0!important;background:transparent!important;
       box-shadow:none!important;color:inherit!important;text-align:left!important;
@@ -293,11 +315,11 @@
     }
     #establishmentHeader .dd-store-shortcuts .delivery-icon{
       display:inline-flex!important;align-items:center!important;justify-content:center!important;
-      flex:0 0 22px!important;width:22px!important;height:22px!important;
-      min-width:22px!important;margin:0!important;padding:0!important;
+      flex:0 0 44px!important;width:44px!important;height:44px!important;
+      min-width:44px!important;margin:0!important;padding:0!important;
       border:0!important;border-radius:50%!important;
       background:rgba(255,255,255,.18)!important;color:inherit!important;
-      font-size:12px!important;line-height:1!important
+      font-size:24px!important;line-height:1!important
     }
     #establishmentHeader .dd-store-shortcuts .delivery-card h3{
       display:inline!important;margin:0!important;padding:0!important;
@@ -312,11 +334,13 @@
       #establishmentHeader.dd-merchant-header-compact .establishment-info{
         max-width:100%!important;align-items:flex-start!important;text-align:left!important
       }
-      #establishmentHeader .dd-store-shortcuts{gap:5px!important;padding-top:5px!important}
-      #establishmentHeader .dd-store-shortcuts .delivery-card{gap:4px!important;padding:2px 4px!important}
+      #establishmentHeader .dd-shortcuts-wrap{padding:0 29px!important}
+      #establishmentHeader .dd-store-shortcuts{gap:7px!important;padding-top:7px!important}
+      #establishmentHeader .dd-store-shortcuts .delivery-card{gap:6px!important;padding:3px 5px!important;min-height:48px!important}
       #establishmentHeader .dd-store-shortcuts .delivery-icon{
-        flex-basis:20px!important;width:20px!important;height:20px!important;min-width:20px!important;font-size:11px!important
+        flex-basis:40px!important;width:40px!important;height:40px!important;min-width:40px!important;font-size:22px!important
       }
+      #establishmentHeader .dd-shortcuts-arrow{width:26px!important;height:32px!important;font-size:23px!important}
       #establishmentHeader .dd-store-shortcuts .delivery-card h3{font-size:10px!important}
     }
   `;
@@ -327,7 +351,28 @@
     if(!header||!shortcuts||shortcuts.dataset.compactHeader==='1')return;
     header.classList.add('dd-merchant-header-compact');
     shortcuts.classList.add('dd-store-shortcuts');
-    header.appendChild(shortcuts);
+    const wrap=document.createElement('div');
+    wrap.className='dd-shortcuts-wrap';
+    const left=document.createElement('button');
+    left.type='button';left.className='dd-shortcuts-arrow dd-shortcuts-arrow-left';
+    left.textContent='‹';left.setAttribute('aria-label','Rolar atalhos para a esquerda');
+    const right=document.createElement('button');
+    right.type='button';right.className='dd-shortcuts-arrow dd-shortcuts-arrow-right';
+    right.textContent='›';right.setAttribute('aria-label','Rolar atalhos para a direita');
+    header.appendChild(wrap);wrap.append(left,shortcuts,right);
+    const updateArrows=()=>{
+      const max=shortcuts.scrollWidth-shortcuts.clientWidth;
+      left.hidden=max<=2||shortcuts.scrollLeft<=2;
+      right.hidden=max<=2||shortcuts.scrollLeft>=max-2;
+      wrap.classList.toggle('dd-has-overflow',max>2);
+    };
+    left.addEventListener('click',()=>shortcuts.scrollBy({left:-Math.max(180,shortcuts.clientWidth*.7),behavior:'smooth'}));
+    right.addEventListener('click',()=>shortcuts.scrollBy({left:Math.max(180,shortcuts.clientWidth*.7),behavior:'smooth'}));
+    shortcuts.addEventListener('scroll',updateArrows,{passive:true});
+    if('ResizeObserver' in window)new ResizeObserver(updateArrows).observe(shortcuts);
+    window.addEventListener('resize',updateArrows,{passive:true});
+    requestAnimationFrame(updateArrows);
+    setTimeout(updateArrows,250);
     shortcuts.dataset.compactHeader='1';
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',compactShortcuts,{once:true});
