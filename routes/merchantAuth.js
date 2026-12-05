@@ -84,7 +84,7 @@ function requireMerchant(req, res, next) {
       req.headers['x-creator-store-id'] || req.headers['x-store-id'] ||
       req.params?.storeId || req.query?.storeId || req.body?.storeId || 'main'
     ) || 'main';
-    req.merchant = { ...creator, storeId: requestedStore, role: 'creator', isCreator: true };
+    req.merchant = { ...creator, email: creator.sub, storeId: requestedStore, role: 'creator', isCreator: true };
     return next();
   }
   const session = sessionFromCookieHeader(req.headers.cookie);
