@@ -76,7 +76,7 @@ router.put('/:storeId', requireMerchantAdmin, async (req, res) => {
   try {
     const storeId = validStoreId(req.params.storeId);
     if (!storeId) return res.status(400).json({ success: false, error: 'Identificador de estabelecimento inválido.' });
-    if (storeId !== req.merchant.storeId) return res.status(403).json({success:false,error:'Acesso restrito à própria loja.'});
+    if (!req.merchant.isCreator && storeId !== req.merchant.storeId) return res.status(403).json({success:false,error:'Acesso restrito à própria loja.'});
     const settings = req.body?.settings;
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
       return res.status(400).json({ success: false, error: 'Envie as configurações em formato válido.' });
