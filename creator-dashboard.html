@@ -2441,14 +2441,24 @@
             }
         });
 
-        // A sessão do criador é validada pelo servidor via cookie HttpOnly.
+        // O painel pode ser servido pelo Netlify enquanto a API fica no Render.
+        // Nesse cenário, o cookie do Render não pertence ao domínio do frontend:
+        // validar a sessão usando o token temporário guardado nesta aba.
         async function checkCreatorAuth() {
             try {
-                const response = await fetch('/api/creator/session', {
-                    credentials: 'same-origin',
+                const creatorToken = sessionStorage.getItem('creatorSessionToken');
+                if (!creatorToken) throw new Error('Token de sessão não encontrado.');
+                const response = await fetch('https://vianabar-delivery.onrender.com/api/creator/session', {
+                    method: 'GET',
+                    headers: { 'Authorization': 'Bearer ' + creatorToken },
+                    credentials: 'include',
                     cache: 'no-store'
                 });
                 if (response.ok) return true;
+                if (response.status === 401 || response.status === 403) {
+                    sessionStorage.removeItem('creatorSessionToken');
+                }
+                throw new Error('Servidor recusou a sessão do criador (' + response.status + ').');
             } catch (error) {
                 console.error('[CREATOR] Falha ao validar sessão:', error);
             }
