@@ -36,8 +36,18 @@
     nav.setAttribute('aria-label', 'Navegação entre páginas');
     nav.innerHTML = '<button type="button" class="dd-nav-back" aria-label="Voltar à página anterior">← Voltar</button><button type="button" class="dd-nav-forward" aria-label="Avançar para a próxima página">Avançar →</button>';
     nav.querySelector('.dd-nav-back').addEventListener('click', () => {
-      if (history.length > 1) history.back();
-      else if (location.pathname !== '/' && location.pathname !== '/index.html') location.assign('/');
+      // Nunca envia o usuário ao cardápio inicial como fallback.
+      // Se não houver página anterior do próprio app, mantém a página atual.
+      const previousUrl = document.referrer;
+      if (history.length > 1 && previousUrl) {
+        try {
+          if (new URL(previousUrl).origin === location.origin) {
+            history.back();
+            return;
+          }
+        } catch (_) {}
+      }
+      if (location.pathname === '/qr-management.html') location.assign('/admin.html');
     });
     nav.querySelector('.dd-nav-forward').addEventListener('click', () => history.forward());
     document.body.appendChild(nav);
