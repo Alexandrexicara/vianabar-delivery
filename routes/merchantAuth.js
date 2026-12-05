@@ -4,6 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const mercadoPago = require('../services/mercadoPagoService');
+const { readSession: readCreatorSession } = require('./creatorAuth');
 
 const router = express.Router();
 const pool = new Pool({
@@ -74,6 +75,17 @@ function requireMerchant(req, res, next) {
     const origin = String(req.get('Origin') || '');
     const allowed = new Set((process.env.ALLOWED_APP_ORIGINS || 'https://delivery-day.netlify.app,https://vianabar-delivery.onrender.com,http://localhost:3002,http://127.0.0.1:3002').split(',').map(value => value.trim()).filter(Boolean));
     if (!allowed.has(origin)) return res.status(403).json({ success:false, error:'Origem não autorizada.' });
+  }
+  // A sessão assinada do criador concede acesso administrativo global às áreas internas.
+  // O identificador da loja vem do contexto atual da tela; nunca é aceito como prova de login.
+  const creator = readCreatorSession(req);
+  if (creator) {
+    const requestedStore = cleanStoreId(
+      req.headers['x-creator-store-id'] || req.headers['x-store-id'] ||
+      req.params?.storeId || req.query?.storeId || req.body?.storeId || 'main'
+    ) || 'main';
+    req.merchant = { ...creator, storeId: requestedStore, role: 'creator', isCreator: true };
+    return next();
   }
   const session = sessionFromCookieHeader(req.headers.cookie);
   if (!session) return res.status(401).json({ success: false, error: 'Sessão do comerciante expirada. Entre novamente.' });
