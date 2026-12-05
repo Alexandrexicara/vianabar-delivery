@@ -772,7 +772,7 @@
             const motoboyAccess = localStorage.getItem('motoboyAccess');
             
             // Se for o criador acessando, dar acesso direto
-            if (motoboyAccess === 'true') {
+            if (motoboyAccess === 'true' || (window.creatorAccess && window.creatorAccess.active())) {
                 const creatorMotoboyData = {
                     name: 'Motoboy Criador',
                     phone: '(11) 99999-5555',
