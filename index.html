@@ -11,6 +11,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Delivery Day">
     <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
     <link rel="icon" type="image/png" href="https://vianabar-delivery.onrender.com/api/platform-branding/assets/appIcon?v=20261114-3">
     <link rel="apple-touch-icon" type="image/png" href="https://vianabar-delivery.onrender.com/api/platform-branding/assets/appIcon?v=20261114-3">
     <title>Cardápio Digital Universal- Marketplace</title>
@@ -47,6 +48,10 @@
             }
         }
 
+        .categories .category-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid #d9e2dc;border-radius:12px;background:#f7faf8;color:#173b2b;padding:11px 15px;font-weight:700;cursor:pointer;transition:background .2s,border-color .2s,transform .2s;white-space:nowrap}
+        .categories .category-btn i{font-size:16px;width:18px;text-align:center;color:#16834a}
+        .categories .category-btn:hover,.categories .category-btn-active{background:#e7f7ed;border-color:#16834a;color:#075c35}
+        .categories .category-btn:active{transform:scale(.97)}
         .footer {
             background: #f55a1d;
             color: white;
@@ -372,30 +377,30 @@
 </head>
 <body>
     <header>
-        <div class="logo">🍽️ Cardápio Digital Universal</div>
-        <a href="landing-page.html" class="landing-page-btn">⚙️ Cadastro Admin/Motoboy</a>
+        <div class="logo"><i class="fas fa-utensils" aria-hidden="true"></i> Cardápio Digital Universal</div>
+        <a href="landing-page.html" class="landing-page-btn"><i class="fas fa-gear" aria-hidden="true"></i> Cadastro Admin/Motoboy</a>
     </header>
 
     <div class="container">
         <!-- Marketplace Header -->
         <div class="marketplace-header">
-            <h2>🍽️ Bares, Restaurantes e Mercados</h2>
+            <h2><i class="fas fa-store" aria-hidden="true"></i> Bares, Restaurantes e Mercados</h2>
             <p>Escolha sua loja favorita e faça seu pedido</p>
             
             <div class="search-section">
-                <input type="text" id="searchRestaurant" class="search-input" placeholder="🔍 Buscar produtos..." onkeyup="searchStores()">
+                <input type="text" id="searchRestaurant" class="search-input" placeholder="Buscar produtos..." onkeyup="searchStores()">
             </div>
         </div>
 
         <!-- Categories -->
         <div class="categories">
             <button onclick="filterCategory('all')" class="category-btn category-btn-active">Todos</button>
-            <button onclick="filterCategory('appetizer')" class="category-btn">🥗 Entradas</button>
-            <button onclick="filterCategory('main')" class="category-btn">🍽️ Pratos Principais</button>
-            <button onclick="filterCategory('drink')" class="category-btn">🥤 Bebidas</button>
-            <button onclick="filterCategory('dessert')" class="category-btn">🍰 Sobremesas</button>
-            <button onclick="filterCategory('outros')" class="category-btn">📦 Outros</button>
-            <button onclick="filterCategory('mercado')" class="category-btn">🛒 Mercados</button>
+            <button onclick="filterCategory('appetizer')" class="category-btn"><i class="fas fa-leaf" aria-hidden="true"></i> Entradas</button>
+            <button onclick="filterCategory('main')" class="category-btn"><i class="fas fa-utensils" aria-hidden="true"></i> Pratos Principais</button>
+            <button onclick="filterCategory('drink')" class="category-btn"><i class="fas fa-glass-water" aria-hidden="true"></i> Bebidas</button>
+            <button onclick="filterCategory('dessert')" class="category-btn"><i class="fas fa-ice-cream" aria-hidden="true"></i> Sobremesas</button>
+            <button onclick="filterCategory('outros')" class="category-btn"><i class="fas fa-ellipsis" aria-hidden="true"></i> Outros</button>
+            <button onclick="filterCategory('mercado')" class="category-btn"><i class="fas fa-store" aria-hidden="true"></i> Mercados</button>
         </div>
 
         <!-- Stores Grid -->
