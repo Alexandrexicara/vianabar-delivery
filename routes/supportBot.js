@@ -18,7 +18,7 @@ router.post('/', async (req, res) => {
   try {
     const response = await fetch(process.env.NVIDIA_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions', {
       method:'POST', headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({model:process.env.NVIDIA_CHAT_MODEL || 'meta/llama-3.3-70b-instruct',temperature:0.35,max_tokens:500,messages:[{role:'system',content:systemPrompt+'\\nPágina atual do usuário: '+String(req.body?.page||'/').slice(0,120)},...history]}),
+      body:JSON.stringify({model:process.env.NVIDIA_CHAT_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b',temperature:0.35,max_tokens:700,messages:[{role:'system',content:systemPrompt+'\nPágina atual do usuário: '+String(req.body?.page||'/').slice(0,120)},...history]}),
       signal:AbortSignal.timeout(45000)
     });
     const data=await response.json().catch(()=>({}));
