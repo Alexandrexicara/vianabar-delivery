@@ -245,7 +245,7 @@
             <div class="logo">🖥️ Admin - Cardápio Digital Universal</div>
             <div class="user-info">
                 <span id="adminName">Administrador</span>
-                <button class="btn btn-primary" onclick="window.location.href='admin.html'">Voltar</button>
+                <button class="btn btn-primary" onclick="if (document.referrer && new URL(document.referrer).origin === location.origin) history.back(); else location.href='admin.html'">Voltar</button>
             </div>
         </header>
 
