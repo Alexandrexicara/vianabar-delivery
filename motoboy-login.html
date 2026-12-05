@@ -206,6 +206,7 @@
         }
     </style>
     <script src="/delivery-day-ui.js" defer></script>
+    <script src="/creator-access.js"></script>
 </head>
 <body>
     <div class="login-container">
@@ -582,10 +583,12 @@
         
         // Verificar se já está logado
         window.onload = function() {
-            const session = sessionStorage.getItem('motoboySession');
-            if (session) {
-                window.location.href = 'motoboy.html';
+            if (window.creatorAccess && window.creatorAccess.active()) {
+                window.location.replace('motoboy.html');
+                return;
             }
+            const session = sessionStorage.getItem('motoboySession');
+            if (session) window.location.href = 'motoboy.html';
         };
         
     </script>
