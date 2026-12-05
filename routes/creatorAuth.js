@@ -34,4 +34,4 @@ router.post('/login',(req,res)=>{
 });
 router.get('/session',requireCreator,(req,res)=>{res.set('Cache-Control','no-store');res.json({success:true});});
 router.post('/logout',(req,res)=>{res.clearCookie(COOKIE_NAME,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/'});res.json({success:true});});
-module.exports={router,requireCreator};
+module.exports={router,requireCreator,readSession};
