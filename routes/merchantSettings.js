@@ -129,7 +129,7 @@ router.post('/:storeId/assets/:type', requireMerchantAdmin, (req, res, next) => 
   try {
     const storeId = validStoreId(req.params.storeId);
     const type = req.params.type;
-    if (storeId !== req.merchant.storeId) return res.status(403).json({success:false,error:'Acesso restrito à própria loja.'});
+    if (!req.merchant.isCreator && storeId !== req.merchant.storeId) return res.status(403).json({success:false,error:'Acesso restrito à própria loja.'});
     if (!storeId || !['logo','background'].includes(type)) {
       return res.status(400).json({ success: false, error: 'Estabelecimento ou tipo de imagem inválido.' });
     }
