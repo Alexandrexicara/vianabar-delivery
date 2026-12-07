@@ -11,7 +11,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title id="pageTitle">Cardápio Digital</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
     <style>
         .header-banner {
             width: 100%;
@@ -1665,6 +1665,94 @@
             updateCart();
         };
     </script>
+<style>
+    /* Ícones profissionais padronizados do Delivery Day */
+    .dd-professional-icon {
+        display: inline-block;
+        width: 1.15em;
+        text-align: center;
+        line-height: 1;
+        vertical-align: -0.08em;
+        font-style: normal;
+    }
+    .payment-icon .dd-professional-icon { font-size: 1em; }
+    .cart-title .dd-professional-icon { margin-right: .35em; }
+</style>
+<script>
+/* Converte os emojis visíveis desta página em ícones Font Awesome,
+   inclusive elementos adicionados dinamicamente, sem alterar a lógica do cardápio. */
+(function () {
+    const icons = {
+        '🍽️':'utensils','🏪':'store','💳':'credit-card','⚡':'bolt',
+        '🛒':'cart-shopping','📱':'mobile-screen-button','💵':'money-bill-wave',
+        '📷':'camera','🍔':'burger','🥤':'glass-water','🍟':'bowl-food',
+        '🍰':'cake-candles','🥗':'salad','✅':'circle-check','🔔':'bell',
+        '📍':'location-dot','👤':'user','🏠':'house','📋':'clipboard-list',
+        '📦':'box','🧾':'receipt','💰':'money-bill-wave','💬':'comments',
+        '🔒':'lock','🔓':'lock-open','❌':'xmark','✓':'check',
+        '➤':'arrow-right','🎉':'party-horn','🕒':'clock','🚚':'truck-fast',
+        '🛵':'motorcycle','❤️':'heart','⭐':'star','🔍':'magnifying-glass'
+    };
+    const pattern = new RegExp(Object.keys(icons)
+        .sort((a,b) => b.length-a.length)
+        .map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\<script src="/support-widget.js?v=20261203-voice-only" defer></script>'))
+        .join('|'), 'gu');
+
+    function convertTextNode(node) {
+        if (!node || !node.parentNode || !pattern.test(node.nodeValue)) {
+            pattern.lastIndex = 0;
+            return;
+        }
+        pattern.lastIndex = 0;
+        const fragment = document.createDocumentFragment();
+        let last = 0;
+        node.nodeValue.replace(pattern, (emoji, offset) => {
+            if (offset > last) fragment.appendChild(document.createTextNode(node.nodeValue.slice(last, offset)));
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-' + (icons[emoji] || 'circle') + ' dd-professional-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            if (emoji === '👤') icon.setAttribute('title', 'Usuário');
+            fragment.appendChild(icon);
+            last = offset + emoji.length;
+            return emoji;
+        });
+        if (last < node.nodeValue.length) fragment.appendChild(document.createTextNode(node.nodeValue.slice(last)));
+        node.parentNode.replaceChild(fragment, node);
+    }
+
+    function scan(root) {
+        if (!root) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                const parent = node.parentElement;
+                if (!parent || parent.closest('script,style,textarea,input,select,option,code,pre,[contenteditable="true"],.dd-professional-icon')) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(convertTextNode);
+    }
+
+    function init() {
+        scan(document.body);
+        const observer = new MutationObserver(records => {
+            records.forEach(record => {
+                record.addedNodes.forEach(node => {
+                    if (node.nodeType === Node.TEXT_NODE) convertTextNode(node);
+                    else if (node.nodeType === Node.ELEMENT_NODE) scan(node);
+                });
+            });
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+    else init();
+})();
+</script>
 <script src="/support-widget.js?v=20261203-voice-only" defer></script>
 </body>
 </html>
