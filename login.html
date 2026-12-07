@@ -298,7 +298,7 @@
             const button = this.querySelector('button[type="submit"]');
             if (button) { button.disabled = true; button.textContent = 'Validando...'; }
             try {
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/login', {
+                const response = await fetch('/api/merchant-auth/login', {
                     method:'POST', credentials:'include',
                     headers:{'Content-Type':'application/json'},
                     body:JSON.stringify({email,password})
@@ -319,7 +319,7 @@
                                 .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
                                 .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + Date.now();
                         }
-                        const migration = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/register', {
+                        const migration = await fetch('/api/merchant-auth/register', {
                             method:'POST', credentials:'include',
                             headers:{'Content-Type':'application/json'},
                             body:JSON.stringify({
