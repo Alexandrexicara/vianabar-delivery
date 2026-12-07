@@ -18,11 +18,24 @@
   window.fetch = function (input, init) {
     const context = creatorContext();
     if (!context.token) return originalFetch(input, init);
-    let url = '';
-    try { url = new URL(typeof input === 'string' ? input : input.url, location.href).href; } catch (_) {}
-    if (!url || !/^https:\/\/vianabar-delivery\.onrender\.com\//i.test(url)) {
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(typeof input === 'string' ? input : input.url, location.href);
+    } catch (_) {
       return originalFetch(input, init);
     }
+
+    // O token do criador só é enviado às rotas da API do próprio Delivery Day.
+    const isBackendOrigin =
+      parsedUrl.origin === location.origin ||
+      parsedUrl.origin === 'https://vianabar-delivery.onrender.com';
+    const isProtectedApi =
+      /^\/api\/(?:merchant-auth|merchant-settings)(?:\/|$)/i.test(parsedUrl.pathname) ||
+      /^\/(?:mercadopago|woovi)(?:\/|$)/i.test(parsedUrl.pathname);
+
+    if (!isBackendOrigin || !isProtectedApi) return originalFetch(input, init);
+
     const options = Object.assign({}, init || {});
     const headers = new Headers(options.headers || (input instanceof Request ? input.headers : undefined));
     headers.set('Authorization', 'Bearer ' + context.token);
