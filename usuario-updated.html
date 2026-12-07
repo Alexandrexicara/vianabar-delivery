@@ -1679,8 +1679,6 @@
     .cart-title .dd-professional-icon { margin-right: .35em; }
 </style>
 <script>
-/* Converte os emojis visíveis desta página em ícones Font Awesome,
-   inclusive elementos adicionados dinamicamente, sem alterar a lógica do cardápio. */
 (function () {
     const icons = {
         '🍽️':'utensils','🏪':'store','💳':'credit-card','⚡':'bolt',
@@ -1693,9 +1691,66 @@
         '➤':'arrow-right','🎉':'party-horn','🕒':'clock','🚚':'truck-fast',
         '🛵':'motorcycle','❤️':'heart','⭐':'star','🔍':'magnifying-glass'
     };
+    const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp(Object.keys(icons)
         .sort((a,b) => b.length-a.length)
-        .map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\<script src="/support-widget.js?v=20261203-voice-only" defer></script>'))
+        .map(escapeRegExp)
+        .join('|'), 'gu');
+
+    function convertTextNode(node) {
+        if (!node || !node.parentNode || !pattern.test(node.nodeValue)) {
+            pattern.lastIndex = 0;
+            return;
+        }
+        pattern.lastIndex = 0;
+        const source = node.nodeValue;
+        const fragment = document.createDocumentFragment();
+        let last = 0;
+        source.replace(pattern, (emoji, offset) => {
+            if (offset > last) fragment.appendChild(document.createTextNode(source.slice(last, offset)));
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-' + icons[emoji] + ' dd-professional-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            fragment.appendChild(icon);
+            last = offset + emoji.length;
+            return emoji;
+        });
+        if (last < source.length) fragment.appendChild(document.createTextNode(source.slice(last)));
+        node.parentNode.replaceChild(fragment, node);
+    }
+
+    function scan(root) {
+        if (!root) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                const parent = node.parentElement;
+                if (!parent || parent.closest('script,style,textarea,input,select,option,code,pre,[contenteditable="true"],.dd-professional-icon')) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(convertTextNode);
+    }
+
+    function init() {
+        scan(document.body);
+        const observer = new MutationObserver(records => {
+            records.forEach(record => record.addedNodes.forEach(node => {
+                if (node.nodeType === Node.TEXT_NODE) convertTextNode(node);
+                else if (node.nodeType === Node.ELEMENT_NODE) scan(node);
+            }));
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+    else init();
+})();
+</script>
+<script src="/support-widget.js?v=20261203-voice-only" defer></script>'))
         .join('|'), 'gu');
 
     function convertTextNode(node) {
