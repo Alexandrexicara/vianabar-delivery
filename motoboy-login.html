@@ -456,118 +456,88 @@
             input.value = value;
         }
         
-        // Lidar com login
-        function handleLogin(event) {
+        const MOTOBOY_API = 'https://vianabar-delivery.onrender.com/api/motoboy-auth';
+
+        // Login validado no servidor; a senha nunca é salva no navegador.
+        async function handleLogin(event) {
             event.preventDefault();
-            
-            const email = document.getElementById('loginEmail').value;
+            const email = document.getElementById('loginEmail').value.trim();
             const password = document.getElementById('loginPassword').value;
-            
-            // Carregar motoboys cadastrados
-            const motoboys = JSON.parse(localStorage.getItem('motoboys') || '[]');
-            const motoboy = motoboys.find(m => m.email === email && m.password === password);
-            
-            if (motoboy) {
-                // Salvar sessão
-                sessionStorage.setItem('motoboySession', JSON.stringify(motoboy));
-                
+            try {
+                const response = await fetch(MOTOBOY_API + '/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password }),
+                    cache: 'no-store'
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'E-mail ou senha incorretos.');
+                sessionStorage.setItem('motoboySession', JSON.stringify(data.motoboy));
                 showAlert('Login realizado com sucesso!', 'success');
-                
-                // Redirecionar para painel
-                setTimeout(() => {
-                    window.location.href = 'motoboy.html';
-                }, 1500);
-            } else {
-                showAlert('Email ou senha incorretos!', 'error');
+                setTimeout(() => { window.location.href = 'motoboy.html'; }, 700);
+            } catch (error) {
+                showAlert(error.message || 'Não foi possível entrar. Verifique sua conexão.', 'error');
             }
         }
-        
-        // Lidar com cadastro
-        function handleRegister(event) {
+
+        // Cadastro persistido no PostgreSQL central para aparecer no painel do criador.
+        async function handleRegister(event) {
             event.preventDefault();
-            
             const formData = {
-                name: document.getElementById('registerName').value,
-                email: document.getElementById('registerEmail').value,
-                phone: document.getElementById('registerPhone').value,
+                name: document.getElementById('registerName').value.trim(),
+                email: document.getElementById('registerEmail').value.trim(),
+                phone: document.getElementById('registerPhone').value.trim(),
                 cpf: document.getElementById('registerCPF').value,
                 password: document.getElementById('registerPassword').value,
                 vehicle: {
-                    model: document.getElementById('vehicleModel').value,
+                    model: document.getElementById('vehicleModel').value.trim(),
                     plate: document.getElementById('vehiclePlate').value.toUpperCase(),
-                    color: document.getElementById('vehicleColor').value,
+                    color: document.getElementById('vehicleColor').value.trim(),
                     year: document.getElementById('vehicleYear').value
                 },
                 cnh: {
                     number: document.getElementById('cnhNumber').value,
                     category: document.getElementById('cnhCategory').value
-                },
-                status: 'offline',
-                stats: {
-                    todayDeliveries: 0,
-                    totalDeliveries: 0,
-                    avgTime: 25,
-                    rating: 5.0
-                },
-                createdAt: new Date().toISOString()
+                }
             };
-            
-            // Validações
+
             if (!validatePlate(formData.vehicle.plate)) {
-                showAlert('Placa inválida! Use o formato ABC-1234', 'error');
-                return;
+                showAlert('Placa inválida! Use o formato ABC-1234', 'error'); return;
             }
-            
             if (!validateCPF(formData.cpf)) {
-                showAlert('CPF inválido! Verifique os dígitos', 'error');
-                return;
+                showAlert('CPF inválido! Verifique os dígitos', 'error'); return;
             }
-            
             if (!validateCNH(formData.cnh.number)) {
-                showAlert('Número da CNH inválido! Deve conter 11 números', 'error');
-                return;
+                showAlert('Número da CNH inválido! Deve conter 11 números', 'error'); return;
             }
-            
             if (!validatePhone(formData.phone)) {
-                showAlert('Telefone inválido! Use o formato (11) 98765-4321', 'error');
-                return;
+                showAlert('Telefone inválido! Use o formato (11) 98765-4321', 'error'); return;
             }
-            
             if (formData.password.length < 6) {
-                showAlert('Senha deve ter pelo menos 6 caracteres!', 'error');
-                return;
+                showAlert('Senha deve ter pelo menos 6 caracteres!', 'error'); return;
             }
-            
-            // Carregar motoboys existentes
-            const motoboys = JSON.parse(localStorage.getItem('motoboys') || '[]');
-            
-            // Verificar se email já existe
-            if (motoboys.find(m => m.email === formData.email)) {
-                showAlert('Este email já está cadastrado!', 'error');
-                return;
+
+            const submitButton = document.querySelector('#registerForm button[type="submit"]');
+            if (submitButton) submitButton.disabled = true;
+            try {
+                const response = await fetch(MOTOBOY_API + '/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(formData),
+                    cache: 'no-store'
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'Não foi possível concluir o cadastro.');
+                showAlert('Cadastro salvo com sucesso na plataforma!', 'success');
+                document.getElementById('registerForm').querySelector('form').reset();
+                setTimeout(() => { switchTab('login'); }, 1200);
+            } catch (error) {
+                showAlert(error.message || 'Falha ao salvar cadastro. Tente novamente.', 'error');
+            } finally {
+                if (submitButton) submitButton.disabled = false;
             }
-            
-            // Verificar se CPF já existe
-            if (motoboys.find(m => m.cpf === formData.cpf)) {
-                showAlert('Este CPF já está cadastrado!', 'error');
-                return;
-            }
-            
-            // Adicionar novo motoboy
-            motoboys.push(formData);
-            localStorage.setItem('motoboys', JSON.stringify(motoboys));
-            
-            showAlert('Cadastro realizado. Dados bancários não foram solicitados nem armazenados; serão configurados após a definição do provedor de pagamentos.', 'success');
-            
-            // Limpar formulário
-            document.getElementById('registerForm').querySelector('form').reset();
-            
-            // Mudar para aba de login
-            setTimeout(() => {
-                switchTab('login');
-            }, 2000);
         }
-        
+
         // Adicionar listeners de formatação
         document.getElementById('registerPhone').addEventListener('input', function(e) {
             formatPhone(e.target);
