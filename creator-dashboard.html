@@ -1419,6 +1419,7 @@
     <script>
         // Variáveis globais
         let merchants = [];
+        let motoboys = [];
         let selectedMerchants = [];
         let currentMerchant = null;
         let globalStats = {
@@ -1430,23 +1431,37 @@
             problematicMerchants: 0
         };
 
-        // Carregar dados
-        function loadData() {
+        // Carregar exclusivamente os cadastros de comerciantes e motoboys do PostgreSQL central.
+        async function loadData() {
             try {
-                // ✅ DADOS REAIS - Sem simulação
-                // Em produção, carregar do backend/banco de dados
-                merchants = [];
-                
-                console.log('[CREATOR] 📊 Carregando estatísticas reais...');
-                
-                // Carregar estatísticas globais
+                const creatorToken = sessionStorage.getItem('creatorSessionToken');
+                const response = await fetch('https://vianabar-delivery.onrender.com/api/creator/directory', {
+                    headers: { 'Authorization': 'Bearer ' + (creatorToken || '') },
+                    credentials: 'include',
+                    cache: 'no-store'
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'Falha ao consultar os cadastros.');
+                merchants = (Array.isArray(data.merchants) ? data.merchants : []).map(item => ({
+                    id: String(item.id),
+                    name: String(item.name || item.establishment || 'Comerciante'),
+                    establishment: String(item.establishment || item.storeId || ''),
+                    cnpj: String(item.cnpj || ''),
+                    phone: String(item.phone || ''),
+                    email: String(item.email || ''),
+                    status: item.status === 'suspended' ? 'suspended' : 'active',
+                    performance: 'average',
+                    revenue: 0, orders: 0, customerBalances: 0, withdrawals: 0,
+                    issues: [],
+                    createdAt: item.createdAt
+                }));
+                motoboys = Array.isArray(data.motoboys) ? data.motoboys : [];
                 calculateGlobalStats();
-                
-                // Atualizar interface
                 updateUI();
-                
+                console.log('[CREATOR] Cadastros carregados do PostgreSQL:', merchants.length, 'comerciantes e', motoboys.length, 'motoboys.');
             } catch (error) {
-                console.error('Erro ao carregar dados:', error);
+                console.error('[CREATOR] Erro ao carregar cadastros centrais:', error);
+                showNotification(error.message || 'Não foi possível atualizar as listas.', 'error');
             }
         }
 
@@ -1482,25 +1497,8 @@
             document.getElementById('totalWithdrawals').textContent = `R$ ${globalStats.totalWithdrawals.toFixed(2)}`;
         }
 
-        // ✅ NOVO: Carregar motoboys reais do localStorage
         function loadMotoboys() {
-            try {
-                const stored = JSON.parse(localStorage.getItem('motoboys') || '[]');
-                // Compatibilidade com versões antigas que salvaram a lista dentro de um objeto.
-                const motoboys = Array.isArray(stored)
-                    ? stored
-                    : (Array.isArray(stored?.motoboys) ? stored.motoboys
-                    : (Array.isArray(stored?.data) ? stored.data
-                    : (Array.isArray(stored?.items) ? stored.items : [])));
-                if (!Array.isArray(stored)) {
-                    console.warn('[CREATOR] Formato antigo/inválido em localStorage.motoboys; lista normalizada.');
-                }
-                console.log('[CREATOR] 🏍️ Motoboys carregados:', motoboys.length);
-                return motoboys.filter(m => m && typeof m === 'object');
-            } catch (error) {
-                console.error('[CREATOR] Erro ao carregar motoboys:', error);
-                return [];
-            }
+            return Array.isArray(motoboys) ? motoboys : [];
         }
 
         // ✅ NOVO: Carregar configuração de pagamento dos motoboys
@@ -1623,94 +1621,41 @@
             text.textContent = description || 'Nenhuma configuração salva ainda';
         }
 
-        // ✅ NOVO: Renderizar lista de motoboys
+        // Lista central de motoboys; nenhuma informação é lida do localStorage.
+        function escapeDirectoryText(value) {
+            return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+                '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+            }[char]));
+        }
         function renderMotoboys() {
-            const motoboys = loadMotoboys();
+            const term = (document.getElementById('motoboySearch')?.value || '').trim().toLowerCase();
+            const all = loadMotoboys();
+            const filtered = all.filter(m => [
+                m.name, m.email, m.phone, m.cpf, m.vehicle?.plate
+            ].some(value => String(value || '').toLowerCase().includes(term)));
             const container = document.getElementById('motoboyList');
-            
-            // Atualizar contador
-            document.getElementById('totalMotoboys').textContent = motoboys.length;
-            
-            if (motoboys.length === 0) {
-                container.innerHTML = `
-                    <p style="text-align: center; color: #7f8c8d; padding: 40px;">
-                        🏍️ Nenhum motoboy cadastrado ainda
-                    </p>
-                `;
+            const count = document.getElementById('totalMotoboys');
+            if (count) count.textContent = all.length;
+            if (!container) return;
+            if (!filtered.length) {
+                container.innerHTML = '<p style="text-align:center;color:#7f8c8d;padding:40px;">🏍️ Nenhum motoboy cadastrado encontrado.</p>';
                 return;
             }
-            
-            container.innerHTML = motoboys.map((motoboy, index) => `
-                <div class="merchant-item" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid #eee;">
-                    <div style="flex: 1;">
-                        <div style="font-weight: bold; margin-bottom: 5px;">
-                            🏍️ ${motoboy.name}
-                            <span class="badge" style="background: ${motoboy.status === 'online' ? '#27ae60' : '#95a5a6'}; margin-left: 10px;">
-                                ${motoboy.status === 'online' ? '🟢 Online' : '⚪ Offline'}
-                            </span>
-                        </div>
-                        <div style="font-size: 0.9em; color: #7f8c8d;">
-                            📱 ${motoboy.phone} | 📧 ${motoboy.email}
-                        </div>
-                        <div style="font-size: 0.9em; color: #7f8c8d;">
-                            🆔 CPF: ${motoboy.cpf} | 🏍️ Veículo: ${motoboy.vehicle?.model} - Placa: ${motoboy.vehicle?.plate}
-                        </div>
-                        <div style="font-size: 0.9em; color: #7f8c8d; margin-top: 5px;">
-                            📊 Entregas: ${motoboy.stats?.totalDeliveries || 0} | ⭐ Avaliação: ${motoboy.stats?.rating || 'N/A'}
-                        </div>
-                        ${motoboy.bankAccount ? `
-                            <div style="font-size: 0.85em; color: #27ae60; margin-top: 5px;">
-                                💳 Dados bancários: ✅ Cadastrados
-                            </div>
-                        ` : `
-                            <div style="font-size: 0.85em; color: #e74c3c; margin-top: 5px;">
-                                💳 Dados bancários: ⚠️ Pendentes
-                            </div>
-                        `}
-                    </div>
-                    <div style="display: flex; gap: 10px;">
-                        <button class="btn btn-warning" onclick="registerMotoboyInfraction(${index})" title="Registrar infração">
-                            ⚠️ Infrações
-                        </button>
-                        <button class="btn btn-danger" onclick="deleteMotoboy(${index})" title="Excluir motoboy">
-                            🗑️ Excluir
-                        </button>
-                    </div>
-                </div>
-            `).join('');
+            container.innerHTML = filtered.map(m => {
+                const status = String(m.status || 'offline').toLowerCase();
+                return `<div class="merchant-item" style="padding:15px;border-bottom:1px solid #eee;">
+                    <div style="font-weight:bold;margin-bottom:6px;">🏍️ ${escapeDirectoryText(m.name)}
+                    <span class="badge" style="background:${status === 'online' ? '#27ae60' : '#95a5a6'};margin-left:8px;">${status === 'online' ? '🟢 Online' : '⚪ Offline'}</span></div>
+                    <div style="font-size:.9em;color:#7f8c8d;">📱 ${escapeDirectoryText(m.phone)} | 📧 ${escapeDirectoryText(m.email)}</div>
+                    <div style="font-size:.9em;color:#7f8c8d;">🆔 CPF: ${escapeDirectoryText(m.cpf)} | 🏍️ Veículo: ${escapeDirectoryText(m.vehicle?.model)} - Placa: ${escapeDirectoryText(m.vehicle?.plate)}</div>
+                    <div style="font-size:.9em;color:#7f8c8d;margin-top:5px;">📊 Entregas: ${Number(m.stats?.totalDeliveries || 0)} | ⭐ Avaliação: ${escapeDirectoryText(m.stats?.rating || 'N/A')}</div>
+                    <div style="font-size:.82em;color:#95a5a6;margin-top:5px;">Cadastro: ${m.createdAt ? new Date(m.createdAt).toLocaleString('pt-BR') : '—'}</div>
+                </div>`;
+            }).join('');
         }
 
-        // ✅ NOVO: Buscar motoboys
         function searchMotoboys() {
-            const searchTerm = document.getElementById('motoboySearch').value.toLowerCase();
-            const motoboys = loadMotoboys();
-            const container = document.getElementById('motoboyList');
-            
-            const filtered = motoboys.filter(m => {
-                const name = String(m.name || '').toLowerCase();
-                const cpf = String(m.cpf || '').toLowerCase();
-                const plate = String(m.vehicle?.plate || '').toLowerCase();
-                return name.includes(searchTerm) || cpf.includes(searchTerm) || plate.includes(searchTerm);
-            });
-            
-            container.innerHTML = filtered.map((motoboy, index) => `
-                <div class="merchant-item" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid #eee;">
-                    <div style="flex: 1;">
-                        <div style="font-weight: bold; margin-bottom: 5px;">
-                            🏍️ ${motoboy.name}
-                            <span class="badge" style="background: ${motoboy.status === 'online' ? '#27ae60' : '#95a5a6'}; margin-left: 10px;">
-                                ${motoboy.status === 'online' ? '🟢 Online' : '⚪ Offline'}
-                            </span>
-                        </div>
-                        <div style="font-size: 0.9em; color: #7f8c8d;">
-                            📱 ${motoboy.phone} | 📧 ${motoboy.email}
-                        </div>
-                        <div style="font-size: 0.9em; color: #7f8c8d;">
-                            🆔 CPF: ${motoboy.cpf} | 🏍️ Veículo: ${motoboy.vehicle?.model} - Placa: ${motoboy.vehicle?.plate}
-                        </div>
-                    </div>
-                </div>
-            `).join('');
+            renderMotoboys();
         }
 
         // ✅ NOVO: Excluir motoboy
@@ -2518,14 +2463,10 @@
         // Inicializar somente depois da validação da sessão no servidor.
         window.onload = async function() {
             if (!await checkCreatorAuth()) return;
-            loadData();
+            await loadData();
             carregarTaxaPorProduto();
             loadPlatformBranding();
-            loadMotoboys();
-            setInterval(() => {
-                loadData();
-                loadMotoboys();
-            }, 30000);
+            setInterval(() => { loadData(); }, 30000);
         };
 
         // Função para abrir o cardápio digital
