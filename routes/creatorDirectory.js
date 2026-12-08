@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../services/wooviService').pool;
 const { readSession } = require('./creatorAuth');
+const merchantAuth = require('./merchantAuth');
 function requireCreator(req,res,next) {
   if (!readSession(req)) return res.status(401).json({success:false,error:'Acesso administrativo não autorizado.'});
   next();
@@ -10,6 +11,9 @@ function requireCreator(req,res,next) {
 router.get('/', requireCreator, async (_req,res) => {
   res.set('Cache-Control','no-store');
   try {
+    await merchantAuth.ensureSchema();
+    await pool.query("CREATE TABLE IF NOT EXISTS merchant_settings (store_id VARCHAR(120) PRIMARY KEY, settings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    await pool.query("CREATE TABLE IF NOT EXISTS motoboy_accounts (id BIGSERIAL PRIMARY KEY, name VARCHAR(160) NOT NULL, email VARCHAR(254) NOT NULL UNIQUE, phone VARCHAR(40) NOT NULL, cpf VARCHAR(20) NOT NULL UNIQUE, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, vehicle JSONB NOT NULL DEFAULT '{}'::jsonb, cnh JSONB NOT NULL DEFAULT '{}'::jsonb, status VARCHAR(20) NOT NULL DEFAULT 'offline', stats JSONB NOT NULL DEFAULT '{\"todayDeliveries\":0,\"totalDeliveries\":0,\"avgTime\":25,\"rating\":5.0}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
     const [merchants,motoboys] = await Promise.all([
       pool.query(`
         SELECT mu.id,mu.store_id,mu.email,mu.is_active,mu.created_at,
