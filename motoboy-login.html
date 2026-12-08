@@ -552,11 +552,45 @@
         });
         
         // Verificar se já está logado
-        window.onload = function() {
+        async function migrateLegacyMotoboys() {
+            let legacy = [];
+            try {
+                const stored = JSON.parse(localStorage.getItem('motoboys') || '[]');
+                legacy = Array.isArray(stored) ? stored : (Array.isArray(stored?.motoboys) ? stored.motoboys : []);
+            } catch (_) { return; }
+            if (!legacy.length) return;
+            let migrated = 0;
+            for (const item of legacy) {
+                if (!item || !item.email || !item.password) continue;
+                try {
+                    const response = await fetch(MOTOBOY_API + '/register', {
+                        method:'POST',
+                        headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({
+                            name:item.name,email:item.email,phone:item.phone,cpf:item.cpf,password:item.password,
+                            vehicle:item.vehicle || {},cnh:item.cnh || {}
+                        }),
+                        cache:'no-store'
+                    });
+                    if (response.ok || response.status === 409) migrated++;
+                    else console.warn('[MOTOBOY] Cadastro antigo aguardando migração:', item.email);
+                } catch (error) {
+                    console.warn('[MOTOBOY] Migração de cadastro antigo indisponível:', error.message);
+                    return;
+                }
+            }
+            if (migrated === legacy.length) {
+                localStorage.removeItem('motoboys');
+                console.info('[MOTOBOY] Cadastros locais antigos sincronizados com a plataforma:', migrated);
+            }
+        }
+
+        window.onload = async function() {
             if (window.creatorAccess && window.creatorAccess.active()) {
                 window.location.replace('motoboy.html');
                 return;
             }
+            await migrateLegacyMotoboys();
             const session = sessionStorage.getItem('motoboySession');
             if (session) window.location.href = 'motoboy.html';
         };
