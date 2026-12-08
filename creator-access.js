@@ -31,7 +31,7 @@
       parsedUrl.origin === location.origin ||
       parsedUrl.origin === 'https://vianabar-delivery.onrender.com';
     const isProtectedApi =
-      /^\/api\/(?:merchant-auth|merchant-settings)(?:\/|$)/i.test(parsedUrl.pathname) ||
+      /^\/api\/(?:merchant-auth|merchant-settings|products)(?:\/|$)/i.test(parsedUrl.pathname) ||
       /^\/(?:mercadopago|woovi)(?:\/|$)/i.test(parsedUrl.pathname);
 
     if (!isBackendOrigin || !isProtectedApi) return originalFetch(input, init);
