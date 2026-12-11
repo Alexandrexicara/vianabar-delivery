@@ -86,6 +86,7 @@ router.post('/', async (req, res) => {
 
   const client = await pool.connect();
   let order;
+  let orderId = null;
   let selectedPaymentProvider = null;
   try {
     const ids = Array.from(quantities.keys());
@@ -112,7 +113,7 @@ router.post('/', async (req, res) => {
     const platformFeeCents = feeResult.rowCount ? Math.max(0, Number(feeResult.rows[0].fee_cents) || 0) : 0;
     const totalCents = subtotalCents + deliveryFeeCents + platformFeeCents;
     if (totalCents <= 0) return res.status(400).json({ success: false, error: 'O total do pedido precisa ser maior que zero.' });
-    const orderId = crypto.randomUUID();
+    orderId = crypto.randomUUID();
     const paymentStatus = paymentMethod === 'pix' ? 'pending' : 'awaiting_in_person';
     const addressText = deliveryDetails?.address ? 'Endereço: ' + cleanText(deliveryDetails.address, 700) : '';
     const referenceText = deliveryDetails?.reference ? ' | Referência: ' + cleanText(deliveryDetails.reference, 300) : '';
