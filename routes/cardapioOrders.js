@@ -138,6 +138,10 @@ router.post('/', async (req, res) => {
         return res.status(409).json({ success:false, code:'PAYMENT_PROVIDER_UNSUPPORTED', provider:selectedPaymentProvider, error:'O meio de pagamento deste estabelecimento ainda não está disponível.' });
       }
       if (selectedPaymentProvider === 'mercadopago') {
+        const email = String(customer.email || '').trim();
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+          return res.status(422).json({success:false,code:'PAYER_EMAIL_REQUIRED',error:'Informe um e-mail válido para gerar o Pix.'});
+        }
         const account = await mercadoPago.getAccount(storeId);
         if (!account) return res.status(409).json({success:false,code:'MERCHANT_PAYMENT_NOT_CONFIGURED',provider:'mercadopago',error:'Este comerciante ainda não conectou sua conta Mercado Pago. Nenhuma cobrança foi criada.'});
       } else {
@@ -182,17 +186,24 @@ router.post('/', async (req, res) => {
         [orderId,storeId,selectedPaymentProvider,amountCents]
       );
       if (selectedPaymentProvider === 'mercadopago') {
-        const checkout = await mercadoPago.createPreference({
+        const checkout = await mercadoPago.createPixPayment({
           storeId, orderId, amountCents,
-          description: 'Pedido ' + orderId + ' - ' + customerName
+          description: 'Pedido ' + orderId + ' - ' + customerName,
+          payer: { email: customer.email, name: customerName, cpf: customer.cpf }
         });
         await pool.query(
           `UPDATE cardapio_payment_transactions
-           SET provider_charge_id=$2,status='active',payment_link_url=$3,provider_payload=$4::jsonb,updated_at=NOW()
+           SET provider_charge_id=$2,status='active',br_code=$3,qr_code_image=$4,
+               payment_link_url=$5,provider_payload=$6::jsonb,updated_at=NOW()
            WHERE order_id=$1`,
-          [orderId,checkout.preferenceId,checkout.paymentLinkUrl,JSON.stringify(checkout.payload)]
+          [orderId,checkout.providerChargeId,checkout.brCode,checkout.qrCodeImage,
+            checkout.paymentLinkUrl,JSON.stringify(checkout.payload)]
         );
-        payment = {provider:'mercadopago',status:'pending',paymentLinkUrl:checkout.paymentLinkUrl,amount:order.total};
+        payment = {
+          provider:'mercadopago',status:'pending',brCode:checkout.brCode,
+          qrCodeImage:checkout.qrCodeImage,paymentLinkUrl:checkout.paymentLinkUrl,
+          expiresAt:checkout.expiresAt,amount:order.total
+        };
       } else {
         const charge = await woovi.createCharge({
           storeId, orderId, amountCents,
