@@ -1537,18 +1537,33 @@
             const customerName = deliveryAddress?.name || customerData.fullName || customerData.name || 'Cliente Delivery';
             const customerPhone = deliveryAddress?.phone || customerData.phone || customerData.telephone || '';
             const deliveryDetails = { type:deliveryAddress?.type || 'delivery', address:addressText, reference:deliveryAddress?.referencia || deliveryAddress?.complemento || '', location:deliveryAddress?.location || null, customerName, customerPhone };
-            const response = await fetch(apiBase + '/api/cardapio/orders', {
+            const orderPayload = {
+                storeId:deliveryStoreId, orderType:'delivery',
+                customer:{fullName:customerName,name:customerName,phone:customerPhone,tableNumber:'Delivery'},
+                items:cart.map(item=>({id:item.id || item.productId,quantity:item.quantity})),
+                observations:'Pedido realizado pelo Delivery',
+                deliveryFeeCents:Math.round(Math.max(0,Number(deliveryFee)||0)*100),
+                deliveryDetails, paymentMethod:'pix'
+            };
+            let response = await fetch(apiBase + '/api/cardapio/orders', {
                 method:'POST', headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({
-                    storeId:deliveryStoreId, orderType:'delivery',
-                    customer:{fullName:customerName,name:customerName,phone:customerPhone,tableNumber:'Delivery'},
-                    items:cart.map(item=>({id:item.id || item.productId,quantity:item.quantity})),
-                    observations:'Pedido realizado pelo Delivery',
-                    deliveryFeeCents:Math.round(Math.max(0,Number(deliveryFee)||0)*100),
-                    deliveryDetails, paymentMethod:'pix'
-                })
+                body:JSON.stringify(orderPayload)
             });
-            const result = await response.json().catch(()=>({}));
+            let result = await response.json().catch(()=>({}));
+            if (response.status === 422 && result.code === 'PAYER_EMAIL_REQUIRED') {
+                const customerData = JSON.parse(localStorage.getItem('customerData') || '{}');
+                const email = prompt('Para gerar o Pix, informe seu e-mail:');
+                if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+                    throw new Error('Informe um e-mail válido para continuar com o Pix. Nenhuma cobrança foi criada.');
+                }
+                orderPayload.customer.email = email.trim();
+                orderPayload.customer.cpf = customerData.cpf || '';
+                response = await fetch(apiBase + '/api/cardapio/orders', {
+                    method:'POST', headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(orderPayload)
+                });
+                result = await response.json().catch(()=>({}));
+            }
             if(!response.ok || !result.success) {
                 console.error('[DELIVERY] API recusou pedido:', response.status, result);
                 throw new Error(result.error || 'A rota de pagamento Pix ainda não está implementada ou configurada para este estabelecimento.');
