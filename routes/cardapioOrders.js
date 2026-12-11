@@ -164,7 +164,7 @@ router.post('/', async (req, res) => {
       `INSERT INTO cardapio_orders
        (id,store_id,customer_name,customer_phone,table_number,observations,subtotal_cents,total_cents,status,payment_method,payment_status,provider,order_type,delivery_fee_cents,platform_fee_cents,delivery_data)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11,$12,$13,$14,$15::jsonb)`,
-      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,paymentMethod==='pix'?selectedPaymentProvider:null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(deliveryDetails || {})]
+      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,isOnlinePayment ? selectedPaymentProvider : null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(deliveryDetails || {})]
     );
     for (const item of items) {
       await client.query(
