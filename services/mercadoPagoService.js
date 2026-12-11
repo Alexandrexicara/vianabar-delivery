@@ -136,7 +136,7 @@ async function createPixPayment({ storeId, orderId, amountCents, description, pa
   // A API Pix exige payer.email. Não interrompa o checkout para pedir dados extras:
   // priorize um e-mail já cadastrado; se não houver, use um identificador técnico por pedido.
   const suppliedEmail = String(payer?.email || '').trim().toLowerCase();
-  const email = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(suppliedEmail)
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(suppliedEmail)
     ? suppliedEmail
     : 'cliente-' + String(orderId).replace(/[^a-z0-9]/gi, '').toLowerCase() + '@deliveryday.app';
   const fullName = String(payer?.name || 'Cliente').trim().split(/\s+/);
