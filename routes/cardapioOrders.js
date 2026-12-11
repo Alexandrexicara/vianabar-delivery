@@ -139,7 +139,7 @@ router.post('/', async (req, res) => {
       }
       if (selectedPaymentProvider === 'mercadopago') {
         const email = String(customer.email || '').trim();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           return res.status(422).json({success:false,code:'PAYER_EMAIL_REQUIRED',error:'Informe um e-mail válido para gerar o Pix.'});
         }
         const account = await mercadoPago.getAccount(storeId);
