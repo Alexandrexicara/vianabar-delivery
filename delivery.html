@@ -1529,7 +1529,7 @@
 
         // Checkout Pix real: somente o webhook do provedor pode confirmar o pagamento.
         let deliveryPixPollTimer = null;
-        async function createDeliveryPixOrder() {
+        async function createDeliveryPaymentOrder(paymentMethod) {
             const apiBase = 'https://vianabar-delivery.onrender.com';
             const addressText = deliveryAddress?.type === 'retirada' ? 'Retirada no local' :
                 [deliveryAddress?.rua,deliveryAddress?.numero,deliveryAddress?.bairro,deliveryAddress?.cidade,deliveryAddress?.cep].filter(Boolean).join(', ');
@@ -1543,7 +1543,7 @@
                 items:cart.map(item=>({id:item.id || item.productId,quantity:item.quantity})),
                 observations:'Pedido realizado pelo Delivery',
                 deliveryFeeCents:Math.round(Math.max(0,Number(deliveryFee)||0)*100),
-                deliveryDetails, paymentMethod:'pix'
+                deliveryDetails, paymentMethod
             };
             let response = await fetch(apiBase + '/api/cardapio/orders', {
                 method:'POST', headers:{'Content-Type':'application/json'},
@@ -1564,24 +1564,27 @@
                 items:cart.map(item=>({...item,sector:item.sector || 'kitchen'})),
                 subtotal:Number(result.order.subtotal || 0), deliveryFee:Number(result.order.deliveryFee || 0), platformFee:Number(result.order.platformFee || 0),
                 financial:result.order.financial || {systemFee:Number(result.order.platformFee || 0)}, total:Number(result.order.total), status:'pending', orderTime:new Date().toISOString(),
-                paymentMethod:'pix', paymentStatus:'pending', deliveryType:deliveryAddress?.type || 'delivery',
+                paymentMethod, paymentStatus:'pending', deliveryType:deliveryAddress?.type || 'delivery',
                 estimatedTime:calculateEstimatedTime(), orderSource:'delivery'
             };
             localStorage.setItem('currentCardapioOrderId',String(order.id));
             localStorage.setItem('deliveryTrackingOrderId',String(order.id));
-            showDeliveryPixCheckout(order,result.payment || {});
+            showDeliveryPaymentCheckout(order,result.payment || {},paymentMethod);
             startDeliveryPixStatusPolling(order);
         }
 
-        function showDeliveryPixCheckout(order,payment) {
+        function showDeliveryPaymentCheckout(order,payment,paymentMethod) {
             const section=document.getElementById('paymentSection');
             if(!section) return;
             const qrImage=payment.qrCodeImage && /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(payment.qrCodeImage)
                 ? '<img src="'+payment.qrCodeImage+'" alt="QR Code Pix" style="display:block;max-width:240px;width:100%;margin:12px auto;">' : '';
             const paymentLink=payment.paymentLinkUrl && /^https:\/\//i.test(payment.paymentLinkUrl)
-                ? '<a class="btn" href="'+payment.paymentLinkUrl+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin:12px 0;">Abrir pagamento seguro</a>' : '';
+                ? '<a class="btn" href="'+payment.paymentLinkUrl+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin:12px 0;">'+(paymentMethod === 'card' ? 'Abrir pagamento com cartão' : 'Abrir pagamento seguro')+'</a>' : '';
             const safeCode=String(payment.brCode || '').replace(/[<>&]/g,'');
-            section.innerHTML='<h2>Pagamento Pix</h2><p>Pedido #'+order.id+'</p><p>Valor: <strong>R$ '+Number(payment.amount || order.total).toFixed(2).replace('.',',')+'</strong></p>'+qrImage+'<label for="deliveryPixCode">Pix Copia e Cola</label><textarea id="deliveryPixCode" readonly style="width:100%;min-height:90px;">'+safeCode+'</textarea><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById(\'deliveryPixCode\').value).then(()=>alert(\'Código Pix copiado.\'))">Copiar código Pix</button>'+paymentLink+'<p id="deliveryPixStatus" role="status">Aguardando a confirmação real do provedor. Não feche esta tela.</p>';
+            const pixContent=paymentMethod === 'pix'
+                ? qrImage+'<label for="deliveryPixCode">Pix Copia e Cola</label><textarea id="deliveryPixCode" readonly style="width:100%;min-height:90px;">'+safeCode+'</textarea><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById(\'deliveryPixCode\').value).then(()=>alert(\'Código Pix copiado.\'))">Copiar código Pix</button>'
+                : '<p>O pagamento será concluído com segurança no ambiente do Mercado Pago.</p>';
+            section.innerHTML='<h2>Pagamento '+(paymentMethod === 'card' ? 'com Cartão' : 'Pix')+'</h2><p>Pedido #'+order.id+'</p><p>Valor: <strong>R$ '+Number(payment.amount || order.total).toFixed(2).replace('.',',')+'</strong></p>'+pixContent+paymentLink+'<p id="deliveryPixStatus" role="status">Aguardando a confirmação real do provedor. Não feche esta tela.</p>';
             hideAllForms();
             section.style.display='block';
         }
@@ -1678,14 +1681,14 @@
             // Garante que o endereço e o GPS do estabelecimento estejam carregados antes de registrar o pedido.
             await loadDeliveryMerchantSettings();
 
-            if (selectedPayment === 'pix') {
+            if (selectedPayment === 'pix' || selectedPayment === 'cartao') {
                 try {
                     // Busca os valores atualizados somente agora, no momento do pagamento.
                     await loadPlatformOrderFee();
                     if (deliveryAddress?.type === 'retirada') deliveryFee = 0;
                     else calculateDeliveryFee(deliveryAddress);
                     updateCartSummary();
-                    await createDeliveryPixOrder();
+                    await createDeliveryPaymentOrder(selectedPayment === 'cartao' ? 'card' : 'pix');
                 } catch (error) {
                     console.error('[DELIVERY] Checkout Pix indisponível:',error);
                     const message = error.message || 'Pagamento não configurado para este estabelecimento. Nenhuma cobrança foi criada.';
@@ -1700,14 +1703,6 @@
                 }
                 return;
             }
-            if (selectedPayment === 'cartao') {
-                const message = 'PAGAMENTO NÃO CONFIGURADO: o pagamento online por cartão ainda não está habilitado para este estabelecimento. Nenhuma cobrança foi criada.';
-                const notice = document.getElementById('deliveryPixConfigNotice');
-                if (notice) { notice.textContent = message; notice.style.display = 'block'; }
-                alert(message);
-                return;
-            }
-
             // Criar objeto do pedido COM SETORES
             const order = {
                 id: `DEL_${Date.now()}`,
