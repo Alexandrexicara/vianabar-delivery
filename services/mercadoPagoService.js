@@ -131,6 +131,51 @@ async function accessTokenForStore(storeId) {
   if (!account) throw new Error('Este estabelecimento ainda não cadastrou as credenciais do Mercado Pago.');
   return { token: openSecret(account.access_token_ciphertext,account.access_token_iv,account.access_token_tag), account };
 }
+async function createPixPayment({ storeId, orderId, amountCents, description, payer }) {
+  const { token } = await accessTokenForStore(storeId);
+  const email = String(payer?.email || '').trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    const error = new Error('Informe um e-mail válido para gerar o Pix pelo Mercado Pago.');
+    error.code = 'PAYER_EMAIL_REQUIRED';
+    throw error;
+  }
+  const fullName = String(payer?.name || 'Cliente').trim().split(/\\s+/);
+  const firstName = fullName.shift() || 'Cliente';
+  const lastName = fullName.join(' ') || 'Delivery Day';
+  const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\\/$/, '');
+  const body = {
+    transaction_amount: Number(amountCents) / 100,
+    description: String(description || ('Pedido Delivery Day ' + orderId)).slice(0, 250),
+    payment_method_id: 'pix',
+    external_reference: String(orderId),
+    metadata: { store_id: String(storeId), order_id: String(orderId) },
+    notification_url: base + '/mercadopago/webhook',
+    payer: { email, first_name: firstName, last_name: lastName }
+  };
+  if (String(payer?.cpf || '').replace(/\\D/g, '').length === 11) {
+    body.payer.identification = { type: 'CPF', number: String(payer.cpf).replace(/\\D/g, '') };
+  }
+  const response = await axios.post(API + '/v1/payments', body, {
+    timeout: 20000,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': String(orderId)
+    }
+  });
+  const data = response.data || {};
+  const transaction = data.point_of_interaction?.transaction_data || {};
+  const brCode = String(transaction.qr_code || '');
+  if (!data.id || !brCode) throw new Error('O Mercado Pago não retornou o QR Code e o Pix Copia e Cola. Nenhuma cobrança utilizável foi criada.');
+  return {
+    provider: 'mercadopago', providerChargeId: String(data.id),
+    status: String(data.status || 'pending'), brCode,
+    qrCodeImage: transaction.qr_code_base64 ? 'data:image/png;base64,' + transaction.qr_code_base64 : null,
+    paymentLinkUrl: transaction.ticket_url || null,
+    expiresAt: data.date_of_expiration || null, payload: data
+  };
+}
+
 async function createPreference({ storeId, orderId, amountCents, description }) {
   const { token } = await accessTokenForStore(storeId);
   const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\/$/, '');
@@ -189,4 +234,4 @@ function verifyWebhookSignature(req, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,tokensForSeller,fetchPayment,verifyWebhookSignature };
+module.exports = { pool,ensureSchema,verifyAndSaveCredentials,getAccount,accessTokenForStore,createPreference,createPixPayment,tokensForSeller,fetchPayment,verifyWebhookSignature };
