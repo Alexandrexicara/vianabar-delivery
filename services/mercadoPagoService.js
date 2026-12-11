@@ -134,15 +134,15 @@ async function accessTokenForStore(storeId) {
 async function createPixPayment({ storeId, orderId, amountCents, description, payer }) {
   const { token } = await accessTokenForStore(storeId);
   const email = String(payer?.email || '').trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     const error = new Error('Informe um e-mail válido para gerar o Pix pelo Mercado Pago.');
     error.code = 'PAYER_EMAIL_REQUIRED';
     throw error;
   }
-  const fullName = String(payer?.name || 'Cliente').trim().split(/\\s+/);
+  const fullName = String(payer?.name || 'Cliente').trim().split(/\s+/);
   const firstName = fullName.shift() || 'Cliente';
   const lastName = fullName.join(' ') || 'Delivery Day';
-  const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\\/$/, '');
+  const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\/$/, '');
   const body = {
     transaction_amount: Number(amountCents) / 100,
     description: String(description || ('Pedido Delivery Day ' + orderId)).slice(0, 250),
@@ -152,8 +152,8 @@ async function createPixPayment({ storeId, orderId, amountCents, description, pa
     notification_url: base + '/mercadopago/webhook',
     payer: { email, first_name: firstName, last_name: lastName }
   };
-  if (String(payer?.cpf || '').replace(/\\D/g, '').length === 11) {
-    body.payer.identification = { type: 'CPF', number: String(payer.cpf).replace(/\\D/g, '') };
+  if (String(payer?.cpf || '').replace(/\D/g, '').length === 11) {
+    body.payer.identification = { type: 'CPF', number: String(payer.cpf).replace(/\D/g, '') };
   }
   const response = await axios.post(API + '/v1/payments', body, {
     timeout: 20000,
