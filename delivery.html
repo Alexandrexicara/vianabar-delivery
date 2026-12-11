@@ -1553,7 +1553,7 @@
             if (response.status === 422 && result.code === 'PAYER_EMAIL_REQUIRED') {
                 const customerData = JSON.parse(localStorage.getItem('customerData') || '{}');
                 const email = prompt('Para gerar o Pix, informe seu e-mail:');
-                if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+                if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
                     throw new Error('Informe um e-mail válido para continuar com o Pix. Nenhuma cobrança foi criada.');
                 }
                 orderPayload.customer.email = email.trim();
