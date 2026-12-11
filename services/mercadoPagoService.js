@@ -214,9 +214,30 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
     body.back_urls = { success:back, pending:back, failure:back };
     body.auto_return = 'approved';
   }
-  const response = await axios.post(API + '/checkout/preferences',body,{
-    timeout:20000,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}
-  });
+  let response;
+  try {
+    response = await axios.post(API + '/checkout/preferences',body,{
+      timeout:20000,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}
+    });
+  } catch (error) {
+    const api = error.response?.data || {};
+    const causes = Array.isArray(api.cause)
+      ? api.cause.map(item => ({
+          code: item?.code ?? null,
+          description: String(item?.description || '').slice(0, 300)
+        }))
+      : [];
+    const details = {
+      httpStatus: error.response?.status || null,
+      apiError: api.error || null,
+      apiMessage: api.message || null,
+      causes,
+      credentialType: token.startsWith('APP_USR-') ? 'APP_USR' : token.startsWith('TEST-') ? 'TEST' : 'unknown'
+    };
+    const diagnostic = new Error('Mercado Pago Checkout Pro API: ' + JSON.stringify(details));
+    diagnostic.status = error.response?.status || null;
+    throw diagnostic;
+  }
   const sandbox = token.startsWith('TEST-');
   const url = sandbox ? response.data?.sandbox_init_point : response.data?.init_point;
   if (!url || !/^https:\/\//i.test(url)) throw new Error('O Mercado Pago não retornou um link de checkout válido para as credenciais informadas.');

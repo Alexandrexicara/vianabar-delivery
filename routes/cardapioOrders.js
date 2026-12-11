@@ -183,7 +183,7 @@ router.post('/', async (req, res) => {
   }
 
   let payment = null;
-  if (paymentMethod === 'pix') {
+  if (isOnlinePayment) {
     const amountCents = Math.round(order.total * 100);
     try {
       await pool.query(
@@ -245,7 +245,10 @@ router.post('/', async (req, res) => {
         [orderId]
       ).catch(() => {});
       console.error('[CARDAPIO-ORDERS] Falha ao criar cobrança:', error.message);
-      return res.status(502).json({ success: false, orderId, error: 'Pedido registrado, mas o provedor não concluiu a cobrança. Nenhum pagamento foi confirmado. Tente novamente ou fale com o estabelecimento.' });
+      const providerMessage = String(error.message || '').startsWith('Mercado Pago ')
+        ? String(error.message).slice(0, 1200)
+        : 'O Mercado Pago não aceitou a solicitação de cobrança. Verifique o tipo de credencial e a configuração da aplicação.';
+      return res.status(502).json({ success: false, orderId, error: providerMessage + ' Nenhum pagamento foi confirmado.' });
     }
   }
 
