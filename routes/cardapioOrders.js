@@ -138,10 +138,6 @@ router.post('/', async (req, res) => {
         return res.status(409).json({ success:false, code:'PAYMENT_PROVIDER_UNSUPPORTED', provider:selectedPaymentProvider, error:'O meio de pagamento deste estabelecimento ainda não está disponível.' });
       }
       if (selectedPaymentProvider === 'mercadopago') {
-        const email = String(customer.email || '').trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return res.status(422).json({success:false,code:'PAYER_EMAIL_REQUIRED',error:'Informe um e-mail válido para gerar o Pix.'});
-        }
         const account = await mercadoPago.getAccount(storeId);
         if (!account) return res.status(409).json({success:false,code:'MERCHANT_PAYMENT_NOT_CONFIGURED',provider:'mercadopago',error:'Este comerciante ainda não conectou sua conta Mercado Pago. Nenhuma cobrança foi criada.'});
       } else {
@@ -189,7 +185,7 @@ router.post('/', async (req, res) => {
         const checkout = await mercadoPago.createPixPayment({
           storeId, orderId, amountCents,
           description: 'Pedido ' + orderId + ' - ' + customerName,
-          payer: { email: customer.email, name: customerName, cpf: customer.cpf }
+          payer: { email: customer.email, name: customerName }
         });
         await pool.query(
           `UPDATE cardapio_payment_transactions
