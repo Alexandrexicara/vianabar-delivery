@@ -133,12 +133,12 @@ async function accessTokenForStore(storeId) {
 }
 async function createPixPayment({ storeId, orderId, amountCents, description, payer }) {
   const { token } = await accessTokenForStore(storeId);
-  const email = String(payer?.email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    const error = new Error('Informe um e-mail válido para gerar o Pix pelo Mercado Pago.');
-    error.code = 'PAYER_EMAIL_REQUIRED';
-    throw error;
-  }
+  // A API Pix exige payer.email. Não interrompa o checkout para pedir dados extras:
+  // priorize um e-mail já cadastrado; se não houver, use um identificador técnico por pedido.
+  const suppliedEmail = String(payer?.email || '').trim().toLowerCase();
+  const email = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(suppliedEmail)
+    ? suppliedEmail
+    : 'cliente-' + String(orderId).replace(/[^a-z0-9]/gi, '').toLowerCase() + '@deliveryday.app';
   const fullName = String(payer?.name || 'Cliente').trim().split(/\s+/);
   const firstName = fullName.shift() || 'Cliente';
   const lastName = fullName.join(' ') || 'Delivery Day';
