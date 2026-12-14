@@ -907,7 +907,7 @@
         <section id="menu" class="content-section">
             <h2>Cardápio</h2>
             <div class="taxa-aviso" style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 10px; margin-bottom: 15px; text-align: center;">
-                <small><i class="fas fa-info-circle"></i> A plataforma cobra uma taxa de serviço por produto. Valores já incluem esta taxa.</small>
+                <small><i class="fas fa-info-circle"></i> A taxa da plataforma é fixa por pedido e aparece separada no carrinho, antes da confirmação.</small>
             </div>
             <p>Escolha os itens que deseja pedir</p>
             
@@ -1182,6 +1182,16 @@
     <script>
     // Global WebSocket variable
     window.ws = null;
+    let platformFee = 0;
+    let platformFeeReady = false;
+    async function loadPlatformOrderFee() {
+        const response = await fetch('/woovi/platform-fee', { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível consultar a taxa da plataforma.');
+        platformFee = result.configured ? Math.max(0, Number(result.feeCents || 0) / 100) : 0;
+        platformFeeReady = true;
+        return platformFee;
+    }
     window.cardapioStoreId = (function(){
         const params = new URLSearchParams(window.location.search);
         return (params.get('loja') || params.get('storeId') || 'main').slice(0,120);
@@ -1347,7 +1357,7 @@
         console.log('[DEBUG] Atualizando valor do PIX');
         const { total } = calculateCartTotal();
         console.log('[DEBUG] Total calculado:', total);
-        document.getElementById('pixAmount').textContent = `R$ ${total.toFixed(2).replace('.', ',')}`;
+        document.getElementById('pixAmount').textContent = platformFeeReady ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'Taxa indisponível';
         console.log('[DEBUG] Valor do PIX atualizado:', document.getElementById('pixAmount').textContent);
     }
 
@@ -1414,11 +1424,11 @@
                 console.log('[DEBUG] Item adicionado:', { name, quantity, price, category, sector });
             }
         });
-        // Preços já incluem taxa, não calcular separado
-        const serviceFee = 0;
-        const total = subtotal;
+        // A taxa é fixa por pedido; o backend recalcula o total definitivo ao registrar.
+        const serviceFee = platformFee;
+        const total = subtotal + serviceFee;
         console.log('[DEBUG] Subtotal:', subtotal, 'Total:', total, 'Itens:', cartItems);
-        return { subtotal, serviceFee, total, cartItems };
+        return { subtotal, serviceFee, platformFee: serviceFee, total, cartItems };
     }
 
     function updateCartDisplay() {
@@ -1443,7 +1453,8 @@
         if (cartSummary) {
             cartSummary.innerHTML = `
                 <div class="cart-item"><div>Subtotal</div><div>R$ ${subtotal.toFixed(2).replace('.', ',')}</div></div>
-                <div class="cart-item cart-total-bold"><div>Total</div><div>R$ ${total.toFixed(2).replace('.', ',')}</div></div>`;
+                <div class="cart-item"><div>Taxa da plataforma (por pedido)</div><div>${platformFeeReady ? `R$ ${serviceFee.toFixed(2).replace('.', ',')}` : 'Indisponível'}</div></div>
+                <div class="cart-item cart-total-bold"><div>Total</div><div>${platformFeeReady ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'A aguardar taxa'}</div></div>`;
         }
         if (document.getElementById('payment').classList.contains('active')) {
             updatePixAmount();
@@ -1478,6 +1489,10 @@
 
     async function confirmTableOrder(method) {
         if (!['pix','card','cash'].includes(method)) return;
+        if (!platformFeeReady) {
+            alert('Não foi possível confirmar a taxa da plataforma. Atualize o cardápio antes de enviar o pedido.');
+            return;
+        }
         const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
         const { cartItems } = calculateCartTotal();
         if (!customerData || !customerData.tableNumber || !cartItems.length) {
@@ -1800,6 +1815,10 @@
     function sendOrder() {
         const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
         const { cartItems } = calculateCartTotal();
+        if (!platformFeeReady) {
+            alert('Não foi possível confirmar a taxa da plataforma. Atualize o cardápio antes de continuar.');
+            return;
+        }
         if (!customerData || !customerData.tableNumber) {
             playTripleBeep();
             showSection('registration');
@@ -2168,6 +2187,13 @@
             event.preventDefault();
             completeRegistration();
         });
+
+        try {
+            await loadPlatformOrderFee();
+        } catch (error) {
+            platformFeeReady = false;
+            console.error('[PLATFORM-FEE] Não foi possível carregar a taxa:', error);
+        }
 
         // Primeiro carrega a personalização global da loja pelo storeId do QR Code.
         // Só depois aplica logo, fundo, cores e textos na tela do cliente.

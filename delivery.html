@@ -910,7 +910,7 @@
 
         // Frete e taxa da plataforma só são calculados/exibidos ao entrar na etapa de pagamento.
         async function loadPlatformOrderFee() {
-            const response = await fetch('https://vianabar-delivery.onrender.com/woovi/platform-fee', {cache:'no-store'});
+            const response = await fetch('/woovi/platform-fee', {cache:'no-store'});
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível consultar a taxa da plataforma.');
             platformFee = result.configured ? Math.max(0, Number(result.feeCents || 0) / 100) : 0;
