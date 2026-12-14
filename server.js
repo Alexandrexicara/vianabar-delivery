@@ -225,7 +225,7 @@ orderEvents.on('order.tableAccountSettled', ({ storeId, tableNumber, paymentMeth
   });
   clients.forEach(client => {
     if (['admin','waiter'].includes(client.role)) {
-      sendCardapioMessage(client, storeId, {type:'tableAccountSettled',storeId,tableNumber,paymentMethod,orderIds:(settledOrders||[]).map(order=>order.id)});
+      sendCardapioMessage(client, storeId, {type:'tableAccountSettled',storeId,tableNumber,paymentMethod,orderIds:(settledOrders||[]).map(order=>order.id),orders:settledOrders||[]});
     }
   });
 });
@@ -238,8 +238,8 @@ orderEvents.on('order.paid', order => {
   clients.forEach(client => {
     if (['admin','waiter','kitchen','counter'].includes(client.role)) sendCardapioMessage(client, order.storeId, statusMessage);
     if (client.role === 'user' && client.trackingCardapioOrderId === String(order.id)) sendCardapioMessage(client, order.storeId, { type:'paymentStatusUpdate', orderId:order.id, paymentStatus:'completed', status:'paid' });
-    if (client.role === 'kitchen' && order.items.some(item => item.sector === 'kitchen')) sendCardapioMessage(client, order.storeId, { type:'newOrder', order });
-    if (client.role === 'counter' && order.items.some(item => item.sector === 'counter')) sendCardapioMessage(client, order.storeId, { type:'newOrder', order });
+    if (!order.tableAccount && client.role === 'kitchen' && order.items.some(item => item.sector === 'kitchen')) sendCardapioMessage(client, order.storeId, { type:'newOrder', order });
+    if (!order.tableAccount && client.role === 'counter' && order.items.some(item => item.sector === 'counter')) sendCardapioMessage(client, order.storeId, { type:'newOrder', order });
   });
 });
 

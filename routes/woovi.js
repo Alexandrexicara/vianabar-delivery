@@ -133,6 +133,7 @@ router.post('/webhook', async (req, res) => {
           financial: { systemFee:Number(row.platform_fee_cents || 0)/100, customerAmount:(Number(row.subtotal_cents)+Number(row.delivery_fee_cents || 0))/100 },
           deliveryDetails: row.delivery_data || null,
           orderType: row.order_type || 'table',
+          tableAccount: Boolean(result.tableAccount),
           status: row.status, paymentStatus: row.payment_status,
           paymentMethod: row.payment_method, timestamp: row.created_at,
           items: items.rows.map(item => ({
@@ -143,6 +144,14 @@ router.post('/webhook', async (req, res) => {
         if (result.paid) orderEvents.emit('order.paid', orderSnapshot);
         else if (result.expired) orderEvents.emit('order.expired', orderSnapshot);
         else if (result.needsReview) orderEvents.emit('order.paymentReview', orderSnapshot);
+        if (result.tableAccount && result.paid) {
+          const settled = await woovi.pool.query(
+            `SELECT id,subtotal_cents,total_cents,platform_fee_cents FROM cardapio_orders
+             WHERE id=ANY($1::varchar[]) AND store_id=$2`,
+            [result.tableAccount.orderIds,row.store_id]
+          );
+          orderEvents.emit('order.tableAccountSettled',{storeId:row.store_id,tableNumber:result.tableAccount.tableNumber,paymentMethod:'pix',orders:settled.rows});
+        }
       }
     }
     res.status(200).json({ success:true, ...result });

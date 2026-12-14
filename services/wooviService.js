@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const axios = require('axios');
+const tableAccountService = require('./tableAccountService');
 const { Pool } = require('pg');
 
 const pool = new Pool({
@@ -299,7 +300,7 @@ async function handleWebhook({ payload, rawBody, headers }) {
   }
 
   const tx = await pool.query(
-    'SELECT p.id,p.order_id,p.store_id,p.amount_cents,p.status,o.platform_fee_cents FROM cardapio_payment_transactions p JOIN cardapio_orders o ON o.id=p.order_id WHERE p.correlation_id=$1',
+    'SELECT p.id,p.order_id,p.store_id,p.amount_cents,p.status,o.platform_fee_cents,o.delivery_data,o.table_number FROM cardapio_payment_transactions p JOIN cardapio_orders o ON o.id=p.order_id WHERE p.correlation_id=$1',
     [correlationId]
   );
   if (!tx.rowCount) throw new Error('Cobrança não encontrada para o correlationID recebido.');
@@ -317,6 +318,11 @@ async function handleWebhook({ payload, rawBody, headers }) {
   // permite que a repetição legítima do webhook conclua o processamento.
 
   if (event === 'OPENPIX:CHARGE_COMPLETED') {
+    if (row.delivery_data?.tableAccount === true && !tableAccountService.accountMeta(row.delivery_data)) {
+      await pool.query("UPDATE cardapio_payment_transactions SET status='needs_review',provider_payload=$2::jsonb,updated_at=NOW() WHERE id=$1",[row.id,JSON.stringify(payload)]);
+      await pool.query("UPDATE cardapio_orders SET payment_status='needs_review',updated_at=NOW() WHERE id=$1 AND payment_status<>'paid'",[row.order_id]);
+      return {accepted:true,needsReview:true,orderId:row.order_id,reason:'Pix de mesa sem vínculo ativo com todas as comandas.'};
+    }
     const receivedValue = Number(charge.value ?? payload.value);
     if (!Number.isSafeInteger(receivedValue) || receivedValue !== Number(row.amount_cents)) {
       await pool.query("UPDATE cardapio_payment_transactions SET status='needs_review',updated_at=NOW() WHERE id=$1", [row.id]);
@@ -330,11 +336,13 @@ async function handleWebhook({ payload, rawBody, headers }) {
         `UPDATE cardapio_payment_transactions SET status='paid',paid_at=NOW(),provider_payload=$2::jsonb,updated_at=NOW() WHERE id=$1 AND status<>'paid'`,
         [row.id, JSON.stringify(payload)]
       );
-      await client.query("UPDATE cardapio_orders SET payment_status='paid',updated_at=NOW() WHERE id=$1", [row.order_id]);
+      const account = await tableAccountService.settle(client,row,'pix');
+      if (!account) await client.query("UPDATE cardapio_orders SET payment_status='paid',updated_at=NOW() WHERE id=$1", [row.order_id]);
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
-    const commissionCents = Math.max(0, Number(row.platform_fee_cents) || 0);
+    const accountMeta = tableAccountService.accountMeta(row.delivery_data);
+    const commissionCents = accountMeta ? accountMeta.feeCents : Math.max(0, Number(row.platform_fee_cents) || 0);
     await pool.query("UPDATE cardapio_payment_transactions SET commission_amount_cents=$2,commission_status='pending' WHERE id=$1",
       [row.id, commissionCents]);
     let commissionStatus = 'pending';
@@ -350,12 +358,22 @@ async function handleWebhook({ payload, rawBody, headers }) {
         [row.order_id, commissionStatus]
       );
     }
-    return { accepted: true, paid: true, orderId: row.order_id, commissionStatus };
+    return { accepted: true, paid: true, orderId: row.order_id, commissionStatus,
+      tableAccount: accountMeta ? {tableNumber:String(row.table_number),orderIds:accountMeta.ids,feeCents:accountMeta.feeCents,subtotalCents:accountMeta.subtotalCents,totalCents:accountMeta.totalCents} : null };
   }
   if (event === 'OPENPIX:CHARGE_EXPIRED') {
-    await pool.query("UPDATE cardapio_payment_transactions SET status='expired',updated_at=NOW() WHERE id=$1 AND status<>'paid'", [row.id]);
-    await pool.query("UPDATE cardapio_orders SET payment_status='expired',updated_at=NOW() WHERE id=$1 AND payment_status<>'paid'", [row.order_id]);
-    return { accepted: true, expired: true, orderId: row.order_id };
+    if (row.status === 'paid') return {accepted:true,duplicate:true,paid:true,orderId:row.order_id};
+    const client = await pool.connect();
+    let account;
+    try {
+      await client.query('BEGIN');
+      await client.query("UPDATE cardapio_payment_transactions SET status='expired',updated_at=NOW() WHERE id=$1 AND status<>'paid'", [row.id]);
+      account = await tableAccountService.release(client,row);
+      if (!account) await client.query("UPDATE cardapio_orders SET payment_status='expired',updated_at=NOW() WHERE id=$1 AND payment_status<>'paid'", [row.order_id]);
+      await client.query('COMMIT');
+    } catch(error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
+    finally { client.release(); }
+    return { accepted: true, expired: true, orderId: row.order_id, tableAccount:account };
   }
   return { accepted: true, event };
 }

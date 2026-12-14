@@ -868,7 +868,7 @@
             <div class="tab active" onclick="showSection('registration')">Cadastro</div>
             <div class="tab" onclick="showSection('menu')">Cardápio</div>
             <div class="tab" onclick="showSection('cart')">Carrinho</div>
-            <div class="tab" onclick="requestPayment()">Fechar conta</div>
+            <div class="tab" onclick="showSection('payment')">Pagamento</div>
             <div class="tab" onclick="showSection('status')">Status</div>
             <div class="tab" onclick="showSection('orderHistory')">Meus Pedidos</div>
         </div>
@@ -972,17 +972,17 @@
         <!-- Payment Section -->
         <section id="payment" class="content-section">
             <h2>Pagamento</h2>
-            <p>Escolha sua forma de pagamento</p>
+            <p>Escolha como pagar a conta total da mesa. Enviar uma nova comanda não fecha a mesa nem cobra novamente a taxa da plataforma.</p>
             
             <div class="payment-options">
                 <div class="payment-option" onclick="callWaiterDirectly()">
                     <h3>Chamar Garçom</h3>
-                    <p>Tire dúvidas ou converse com o garçom</p>
+                    <p>Solicite atendimento na mesa.</p>
                     <button class="btn btn-waiter" style="margin-top: 10px; width: 100%;">Chamar Garçom</button>
                 </div>
                 <div class="payment-option" onclick="selectPayment('pix', event)">
                     <h3>Pagamento via PIX</h3>
-                    <p>Escaneie o QR Code ou copie a chave PIX.</p>
+                    <p>Gere um Pix pelo valor total acumulado da mesa, com a taxa somada uma única vez.</p>
                     <button class="btn btn-pix" style="margin-top: 10px; width: 100%;">Pagar com PIX</button>
                 </div>
                 <div class="payment-option" onclick="selectPayment('card', event)">
@@ -1013,7 +1013,7 @@
                             <label for="pixKey">Chave PIX para copiar:</label>
                             <input type="text" id="pixKey" value="" readonly class="pix-key-input">
                             <button class="btn margin-top-10" onclick="copyPixKey()">Copiar código PIX</button>
-                            <button class="btn btn-success" style="margin-top:10px;width:100%;" onclick="confirmTableOrder('pix')">Gerar cobrança e confirmar pedido</button>
+                            <button class="btn btn-success" style="margin-top:10px;width:100%;" onclick="createTableAccountPix()">Gerar Pix da conta da mesa</button>
                         </div>
                     </div>
                     
@@ -1032,7 +1032,7 @@
                 <h3>Pagamento com Cartão</h3>
                 <p>O garçom virá até sua mesa com a maquininha.</p>
                 <div style="margin: 20px 0;">
-                    <button class="btn btn-card" onclick="confirmTableOrder('card')" style="margin: 5px;">Confirmar pedido e chamar garçom</button>
+                    <button class="btn btn-card" onclick="requestTableAccountPayment('card')" style="margin: 5px;">Pagar conta com cartão na mesa</button>
                 </div>
                 <p><small>O pagamento será processado na sua mesa.</small></p>
             </div>
@@ -1041,7 +1041,7 @@
                 <h3>Pagamento em Dinheiro</h3>
                 <p>O garçom virá até sua mesa para receber o pagamento.</p>
                 <div style="margin: 20px 0;">
-                    <button class="btn btn-cash" onclick="confirmTableOrder('cash')" style="margin: 5px;">Confirmar pedido e chamar garçom</button>
+                    <button class="btn btn-cash" onclick="requestTableAccountPayment('cash')" style="margin: 5px;">Pagar conta em dinheiro</button>
                 </div>
                 <p><small>O pagamento será processado na sua mesa.</small></p>
             </div>
@@ -1060,7 +1060,7 @@
                 <p><small>A taxa da plataforma será somada uma única vez à conta total da mesa, no fechamento.</small></p>
                 <div class="centered-margin-section" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
                     <button class="btn" onclick="showSection('menu')">Pedir mais itens</button>
-                    <button class="btn btn-cash" onclick="requestPayment()">Pedir a conta da mesa</button>
+                    <button class="btn btn-cash" onclick="showSection('payment')">Ir para pagamento da mesa</button>
                 </div>
             </div>
             
@@ -1359,11 +1359,10 @@
     }
 
     function updatePixAmount() {
-        console.log('[DEBUG] Atualizando valor do PIX');
-        const { total } = calculateCartTotal();
-        console.log('[DEBUG] Total calculado:', total);
-        document.getElementById('pixAmount').textContent = platformFeeReady ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'Taxa indisponível';
-        console.log('[DEBUG] Valor do PIX atualizado:', document.getElementById('pixAmount').textContent);
+        const amount = document.getElementById('pixAmount');
+        if (amount && !document.getElementById('pixKey')?.value) {
+            amount.textContent = 'Total da mesa calculado ao gerar o Pix';
+        }
     }
 
     function filterMenu(category) {
@@ -1491,6 +1490,65 @@
         const target = document.getElementById(method === 'pix' ? 'pixPayment' : method === 'card' ? 'cardPayment' : 'cashPayment');
         if (target) target.style.display = 'block';
         if (method === 'pix') updatePixAmount();
+    }
+
+    async function createTableAccountPix() {
+        const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
+        if (!customerData?.tableNumber) {
+            alert('Identifique sua mesa antes de gerar o Pix.');
+            showSection('registration');
+            return;
+        }
+        const button = document.querySelector('#pixPayment button.btn-success');
+        if (button) { button.disabled = true; button.textContent = 'Calculando a conta e gerando Pix...'; }
+        try {
+            const response = await fetch('/api/cardapio/orders/table-bill/checkout', {
+                method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+                body:JSON.stringify({storeId:window.cardapioStoreId||'main',tableNumber:customerData.tableNumber,customer:customerData})
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível gerar o Pix da conta.');
+            const payment = result.payment || {};
+            if (!payment.brCode) throw new Error('O provedor não retornou o Pix Copia e Cola. Não pague por outro meio até atualizar a tela.');
+            document.getElementById('pixAmount').textContent = 'R$ ' + Number(payment.amount).toFixed(2).replace('.', ',');
+            document.getElementById('pixKey').value = payment.brCode;
+            const qr = document.getElementById('pixQrCode');
+            qr.innerHTML = '';
+            if (payment.qrCodeImage && /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(payment.qrCodeImage)) {
+                const image = document.createElement('img'); image.src = payment.qrCodeImage; image.alt = 'QR Code Pix da conta da mesa';
+                image.style.maxWidth = '220px'; image.style.width = '100%'; qr.appendChild(image);
+            }
+            const detail = document.createElement('p');
+            detail.textContent = `Conta da mesa: R$ ${Number(result.account?.subtotal||0).toFixed(2).replace('.', ',')} + taxa única de R$ ${Number(result.account?.platformFee||0).toFixed(2).replace('.', ',')}. Aguardando confirmação automática do pagamento.`;
+            qr.appendChild(detail);
+            if (payment.paymentLinkUrl && /^https:\/\//i.test(payment.paymentLinkUrl)) {
+                const link = document.createElement('a'); link.href=payment.paymentLinkUrl; link.target='_blank'; link.rel='noopener noreferrer'; link.textContent='Abrir pagamento Pix'; qr.appendChild(link);
+            }
+            localStorage.setItem('currentCardapioOrderId',String(result.orderId));
+            document.getElementById('orderIdDisplay').textContent = String(result.orderId);
+            if (window.ws?.readyState===WebSocket.OPEN) window.ws.send(JSON.stringify({type:'trackCardapioOrder',orderId:String(result.orderId)}));
+            document.getElementById('statusTitle').textContent='Aguardando pagamento da conta';
+            document.getElementById('statusDescription').textContent='O Pix foi gerado pelo total acumulado da mesa. A taxa da plataforma foi somada apenas uma vez. Não pague novamente se já concluiu a transferência.';
+            showSection('payment');
+            if (button) button.textContent='Pix gerado — aguardando confirmação';
+        } catch (error) {
+            alert(error.message);
+            if (button) { button.disabled=false; button.textContent='Gerar Pix da conta da mesa'; }
+        }
+    }
+
+    function requestTableAccountPayment(method) {
+        if (!['card','cash'].includes(method)) return;
+        const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
+        if (!customerData?.tableNumber) { alert('Identifique sua mesa antes de solicitar o pagamento.'); showSection('registration'); return; }
+        if (!window.ws || window.ws.readyState !== WebSocket.OPEN) { alert('Sem conexão com o estabelecimento. Tente novamente.'); return; }
+        const orderId = localStorage.getItem('currentCardapioOrderId') || document.getElementById('orderIdDisplay').textContent;
+        window.ws.send(JSON.stringify({type:'requestPayment',table:customerData.tableNumber,orderId,paymentMethod:method,message:method==='card'?'Cliente quer pagar a conta total da mesa com cartão; levar a maquininha.':'Cliente quer pagar a conta total da mesa em dinheiro.'}));
+        playTripleBeep('delightSound');
+        document.getElementById('statusTitle').textContent='Solicitação enviada';
+        document.getElementById('statusDescription').textContent=method==='card'?'O garçom foi avisado para levar a máquina. A conta será fechada pelo total acumulado da mesa após o pagamento.':'O garçom foi avisado. A conta será fechada pelo total acumulado da mesa após o recebimento.';
+        showSection('status');
+        alert(method==='card'?'O garçom foi avisado para levar a máquina de cartão.':'O garçom foi avisado sobre o pagamento em dinheiro.');
     }
 
     async function confirmTableOrder(method) {
@@ -2102,12 +2160,20 @@
                     const description = document.getElementById('statusDescription');
                     if (message.paymentStatus === 'completed') {
                         if (title) title.textContent = 'Pagamento confirmado!';
-                        if (description) description.textContent = 'A Ovi confirmou o recebimento. Seu pedido foi liberado para preparo.';
+                        if (description) description.textContent = 'O pagamento da conta da mesa foi confirmado pelo provedor. As comandas já enviadas continuam no fluxo da cozinha/balcão.';
                         showSection('status');
                         playTripleBeep();
                     } else if (message.paymentStatus === 'expired') {
                         if (title) title.textContent = 'Cobrança Pix expirada';
                         if (description) description.textContent = 'A cobrança expirou sem confirmação. Solicite uma nova cobrança ao estabelecimento.';
+                        const pixButton = document.querySelector('#pixPayment button.btn-success');
+                        if (pixButton) { pixButton.disabled = false; pixButton.textContent = 'Gerar novo Pix da conta da mesa'; }
+                        const pixKey = document.getElementById('pixKey');
+                        if (pixKey) pixKey.value = '';
+                        const pixAmount = document.getElementById('pixAmount');
+                        if (pixAmount) pixAmount.textContent = 'Cobrança expirada — gere um novo Pix';
+                        const pixQr = document.getElementById('pixQrCode');
+                        if (pixQr) pixQr.textContent = 'Cobrança expirada. Gere um novo Pix para pagar a conta da mesa.';
                         showSection('status');
                     } else if (message.paymentStatus === 'needs_review') {
                         if (title) title.textContent = 'Pagamento em análise';
@@ -2121,7 +2187,7 @@
                     updateOrderItemsStatus(message.order.items || []);
                     if (message.order.paymentStatus === 'paid') {
                         document.getElementById('statusTitle').textContent = 'Pagamento confirmado!';
-                        document.getElementById('statusDescription').textContent = 'A Ovi confirmou o recebimento. Seu pedido foi liberado para preparo.';
+                        document.getElementById('statusDescription').textContent = 'O pagamento da conta da mesa foi confirmado pelo provedor. As comandas já enviadas continuam no fluxo da cozinha/balcão.';
                         showSection('status');
                     } else if (message.order.paymentStatus === 'expired') {
                         document.getElementById('statusTitle').textContent = 'Cobrança Pix expirada';

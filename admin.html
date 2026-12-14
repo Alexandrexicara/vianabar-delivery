@@ -2177,6 +2177,19 @@
                     if (notificationMessage) {
                         playTripleBeep(); // Som sonoro para notificação de pagamento
                     }
+                } else if (data.type === 'tableAccountSettled') {
+                    if (window.ordersData && Array.isArray(data.orders)) {
+                        data.orders.forEach(function(settled) {
+                            var order = window.ordersData.find(function(item) { return String(item.id) === String(settled.id); });
+                            if (!order) return;
+                            order.paymentStatus = 'paid';
+                            order.paymentMethod = data.paymentMethod || 'pix';
+                            order.subtotal = Number(settled.subtotal_cents || 0) / 100;
+                            order.total = Number(settled.total_cents || 0) / 100;
+                            order.platformFee = Number(settled.platform_fee_cents || 0) / 100;
+                        });
+                        if (document.getElementById('combined')?.classList.contains('active')) displayCombinedOrders(window.ordersData);
+                    }
                 } else if (data.type === 'messageSent') {
                     playTripleBeep(); // Som sonoro para mensagem enviada
                     // Clear the input field for the current order
@@ -2642,6 +2655,10 @@
                 const preview = await previewResponse.json();
                 if (!previewResponse.ok || !preview.success || !preview.account?.orderCount) throw new Error(preview.error || 'Não há comandas abertas para esta mesa.');
                 const account = preview.account;
+                if (account.paymentPending) {
+                    alert(`Há um Pix pendente para a conta da ${table}. Aguarde a confirmação do provedor antes de receber ou fechar por outro meio.`);
+                    return;
+                }
                 const methodChoice = prompt(`Conta da ${table}\nSubtotal: R$ ${Number(account.subtotal).toFixed(2).replace('.', ',')}\nTaxa da plataforma (uma vez): R$ ${Number(account.platformFee).toFixed(2).replace('.', ',')}\nTOTAL: R$ ${Number(account.total).toFixed(2).replace('.', ',')}\n\nForma recebida: digite dinheiro ou cartão.`);
                 if (methodChoice === null) return;
                 const normalized = methodChoice.trim().toLowerCase();

@@ -4,6 +4,7 @@ const express = require('express');
 const mp = require('../services/mercadoPagoService');
 const { requireMerchant } = require('./merchantAuth');
 const orderEvents = require('../services/orderEvents');
+const tableAccountService = require('../services/tableAccountService');
 const router = express.Router();
 
 router.use(async (_req, res, next) => {
@@ -84,15 +85,17 @@ router.post('/webhook', async (req, res) => {
     if (!orderId) return res.status(200).json({ success: true, ignored: true });
 
     const tx = await mp.pool.query(
-      `SELECT p.id,p.order_id,p.store_id,p.amount_cents,p.status
+      `SELECT p.id,p.order_id,p.store_id,p.amount_cents,p.status,p.correlation_id,o.delivery_data,o.table_number
        FROM cardapio_payment_transactions p
+       JOIN cardapio_orders o ON o.id=p.order_id
        JOIN mercadopago_merchant_accounts a ON a.store_id=p.store_id
          AND a.provider_user_id=$2 AND a.status='active'
-       WHERE p.order_id=$1 AND p.provider='mercadopago'`,
+       WHERE p.correlation_id=$1 AND p.provider='mercadopago'`,
       [orderId, sellerId]
     );
     if (!tx.rowCount) return res.status(200).json({ success: true, ignored: true });
     const row = tx.rows[0];
+    const tableMeta = tableAccountService.accountMeta(row.delivery_data);
     const eventKey = String(payment.id) + ':' + String(payment.status || 'unknown');
     await mp.pool.query(
       `INSERT INTO mercadopago_webhook_events(event_key,payment_id,payload)
@@ -103,7 +106,7 @@ router.post('/webhook', async (req, res) => {
 
     const received = Math.round(Number(payment.transaction_amount) * 100);
     if (payment.currency_id !== 'BRL' || received !== Number(row.amount_cents) ||
-        String(payment.external_reference) !== String(row.order_id)) {
+        String(payment.external_reference) !== String(row.correlation_id)) {
       await mp.pool.query(
         `UPDATE cardapio_payment_transactions SET status='needs_review',provider_payload=$2::jsonb,updated_at=NOW() WHERE id=$1`,
         [row.id, JSON.stringify(payment)]
@@ -116,6 +119,12 @@ router.post('/webhook', async (req, res) => {
     }
 
     if (payment.status === 'approved') {
+      if (row.delivery_data?.tableAccount === true && !tableMeta) {
+        await mp.pool.query("UPDATE cardapio_payment_transactions SET status='needs_review',provider_payload=$2::jsonb,updated_at=NOW() WHERE id=$1",[row.id,JSON.stringify(payment)]);
+        await mp.pool.query("UPDATE cardapio_orders SET payment_status='needs_review',updated_at=NOW() WHERE id=$1 AND payment_status<>'paid'",[row.order_id]);
+        orderEvents.emit('order.paymentReview',{id:row.order_id,storeId:row.store_id,tableAccount:true});
+        return res.status(200).json({success:true,needsReview:true});
+      }
       let shouldEmitPaid = false;
       const client = await mp.pool.connect();
       try {
@@ -132,10 +141,10 @@ router.post('/webhook', async (req, res) => {
              WHERE id=$1 AND status<>'paid'`,
             [row.id, String(payment.id), JSON.stringify(payment)]
           );
-          await client.query(
+          const account = await tableAccountService.settle(client,row,'pix');
+          if (!account) await client.query(
             `UPDATE cardapio_orders SET payment_status='paid',updated_at=NOW()
-             WHERE id=$1 AND payment_status<>'paid'`,
-            [row.order_id]
+             WHERE id=$1 AND payment_status<>'paid'`, [row.order_id]
           );
         }
         await client.query('COMMIT');
@@ -168,11 +177,19 @@ router.post('/webhook', async (req, res) => {
           financial: { systemFee: Number(o.platform_fee_cents || 0) / 100, customerAmount: (Number(o.subtotal_cents) + Number(o.delivery_fee_cents || 0)) / 100 },
           deliveryDetails: o.delivery_data || null, status: o.status, paymentStatus: 'paid',
           paymentMethod: o.payment_method, timestamp: o.created_at,
+          tableAccount: Boolean(tableMeta),
           items: items.rows.map(i => ({
             id: String(i.product_id), name: i.product_name, quantity: Number(i.quantity),
             price: Number(i.unit_price_cents) / 100, sector: i.sector
           }))
         });
+        if (tableMeta) {
+          const settled = await mp.pool.query(
+            `SELECT id,subtotal_cents,total_cents,platform_fee_cents FROM cardapio_orders WHERE id=ANY($1::varchar[]) AND store_id=$2`,
+            [tableMeta.ids,o.store_id]
+          );
+          orderEvents.emit('order.tableAccountSettled',{storeId:o.store_id,tableNumber:o.table_number,paymentMethod:'pix',orders:settled.rows});
+        }
       }
       }
     } else {
@@ -184,11 +201,20 @@ router.post('/webhook', async (req, res) => {
          WHERE id=$1 AND status<>'paid'`,
         [row.id, status, String(payment.id), JSON.stringify(payment)]
       );
-      await mp.pool.query(
-        `UPDATE cardapio_orders SET payment_status=$2,updated_at=NOW()
-         WHERE id=$1 AND payment_status<>'paid'`,
-        [row.order_id, status === 'failed' ? 'failed' : status === 'refunded' ? 'refunded' : 'pending']
-      );
+      const account = tableAccountService.accountMeta(row.delivery_data);
+      if (account && status === 'failed') {
+        const client = await mp.pool.connect();
+        try { await client.query('BEGIN'); await tableAccountService.release(client,row); await client.query('COMMIT'); }
+        catch(error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
+        finally { client.release(); }
+        orderEvents.emit('order.expired',{id:row.order_id,storeId:row.store_id,tableAccount:true});
+      } else if (!account) {
+        await mp.pool.query(
+          `UPDATE cardapio_orders SET payment_status=$2,updated_at=NOW()
+           WHERE id=$1 AND payment_status<>'paid'`,
+          [row.order_id, status === 'failed' ? 'failed' : status === 'refunded' ? 'refunded' : 'pending']
+        );
+      }
     }
     return res.status(200).json({ success: true });
   } catch (error) {
