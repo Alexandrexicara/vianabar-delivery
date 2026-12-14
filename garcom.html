@@ -670,13 +670,13 @@
 <body>
     <div id="waiterAuthScreen" role="dialog" aria-modal="true" aria-labelledby="waiterAuthTitle">
       <div id="waiterAuthCard">
-        <h1 id="waiterAuthTitle">Acesso do garçom</h1>
-        <p id="waiterAuthStoreMessage">Entre com seu e-mail e senha.</p>
+        <h1 id="waiterAuthTitle">Área do garçom</h1>
+        <p id="waiterAuthStoreMessage">Entre com seu e-mail e senha ou faça seu cadastro.</p>
         <form id="waiterAuthLogin">
           <div class="form-group"><label for="waiterLoginEmail">E-mail</label><input id="waiterLoginEmail" type="email" autocomplete="username" required></div>
           <div class="form-group"><label for="waiterLoginPassword">Senha</label><input id="waiterLoginPassword" type="password" autocomplete="current-password" required></div>
           <button class="btn btn-primary" type="submit">Entrar</button>
-          <p class="waiter-auth-switch" id="waiterRegisterOption" style="display:none">Recebeu um convite? <button class="btn" type="button" onclick="showWaiterRegister()">Fazer cadastro</button></p>
+          <p class="waiter-auth-switch" id="waiterRegisterOption" style="display:none">Primeiro acesso? <button class="btn btn-success" type="button" onclick="showWaiterRegister()">Fazer meu cadastro</button></p>
         </form>
         <form id="waiterAuthRegister">
           <div class="form-group"><label for="waiterFullName">Nome completo</label><input id="waiterFullName" autocomplete="name" required maxlength="160"></div>
@@ -685,7 +685,7 @@
           <div class="form-group"><label for="waiterRegisterPassword">Senha (mínimo 8 caracteres)</label><input id="waiterRegisterPassword" type="password" autocomplete="new-password" minlength="8" required></div>
           <div class="form-group"><label for="waiterConfirmPassword">Confirmar senha</label><input id="waiterConfirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>
           <button class="btn btn-success" type="submit">Criar conta</button>
-          <p class="waiter-auth-switch"><button class="btn" type="button" onclick="showWaiterLogin()">Voltar para entrar</button></p>
+          <p class="waiter-auth-switch">Já tem cadastro? <button class="btn btn-primary" type="button" onclick="showWaiterLogin()">Entrar com e-mail e senha</button></p>
         </form>
         <p id="waiterAuthError" role="alert"></p>
       </div>
@@ -861,41 +861,13 @@
 
     <script>
         let activeWaiter=null;
-        let waiterInviteToken='';
-        let waiterStoreId=new URLSearchParams(location.search).get('loja')||'';
+        const waiterParams=new URLSearchParams(location.search);
+        let waiterStoreId=waiterParams.get('loja')||'';
 
         document.addEventListener('DOMContentLoaded', async function() {
             document.getElementById('waiterAuthLogin').addEventListener('submit',loginWaiter);
             document.getElementById('waiterAuthRegister').addEventListener('submit',registerWaiter);
             document.getElementById('waiterAuthScreen').style.display='block';
-            waiterInviteToken=new URLSearchParams(location.search).get('convite')||new URLSearchParams(location.search).get('invite')||'';
-
-            let invitationError='';
-            if(waiterInviteToken) {
-                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Cadastro de conta nova para a loja '+waiterStoreId+'.':'Validando seu convite de cadastro…';
-                showWaiterRegister();
-                try {
-                    const inviteResponse=await fetch('/api/merchant-auth/waiter-invites/'+encodeURIComponent(waiterInviteToken),{cache:'no-store'});
-                    const invite=await inviteResponse.json().catch(()=>({}));
-                    if(inviteResponse.ok&&invite.success) {
-                        if(waiterStoreId&&waiterStoreId!==invite.storeId) {
-                            invitationError='O link de convite não corresponde à loja informada.';
-                        } else {
-                            waiterStoreId=invite.storeId;
-                            document.getElementById('waiterAuthStoreMessage').textContent='Preencha seus dados para criar sua conta na loja '+waiterStoreId+'.';
-                            return;
-                        }
-                    } else if(inviteResponse.status===404||inviteResponse.status===410) {
-                        invitationError=invite.error||'Este convite já foi usado ou expirou. Entre abaixo com e-mail e senha ou peça um novo convite.';
-                    } else {
-                        document.getElementById('waiterAuthError').textContent='Não foi possível confirmar o convite agora. Confira sua conexão e tente enviar o cadastro novamente.';
-                        return;
-                    }
-                } catch(_) {
-                    document.getElementById('waiterAuthError').textContent='Não foi possível confirmar o convite agora. Confira sua conexão e tente enviar o cadastro novamente.';
-                    return;
-                }
-            }
 
             try {
                 const query=waiterStoreId?'?storeId='+encodeURIComponent(waiterStoreId):'';
@@ -909,27 +881,32 @@
                 }
             } catch(_) {}
 
-            if(invitationError) {
-                document.getElementById('waiterAuthError').textContent=invitationError;
-                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Entre com o link de acesso da sua loja.';
-                showWaiterLogin();
-                return;
+            if(waiterParams.get('modo')==='admin') {
+                try {
+                    const merchantResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
+                    if(merchantResponse.ok) {
+                        const result=await merchantResponse.json();
+                        window.merchantSession=result.merchant||null;
+                        waiterStoreId=window.merchantSession?.storeId||waiterStoreId;
+                        if(waiterStoreId) {
+                            activeWaiter={id:'admin',storeId:waiterStoreId,fullName:'Administrador'};
+                            enterWaiterDashboard();
+                            return;
+                        }
+                    }
+                } catch(_) {}
             }
 
-            try {
-                const merchantResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
-                if(merchantResponse.ok) {
-                    const result=await merchantResponse.json();
-                    window.merchantSession=result.merchant||null;
-                    waiterStoreId=window.merchantSession?.storeId||waiterStoreId;
-                    if(!waiterStoreId) throw new Error('Não foi possível identificar a loja.');
-                    activeWaiter={id:'admin',storeId:waiterStoreId,fullName:'Administrador'};
-                    enterWaiterDashboard();
-                    return;
-                }
-            } catch(_) {}
-            document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Abra o link de acesso da sua loja para entrar com e-mail e senha.';
-            showWaiterLogin();
+            const registerOption=document.getElementById('waiterRegisterOption');
+            if(waiterStoreId) {
+                document.getElementById('waiterAuthStoreMessage').textContent='Loja '+waiterStoreId+': faça seu cadastro ou entre com seu e-mail e senha.';
+                registerOption.style.display='block';
+                showWaiterRegister();
+            } else {
+                document.getElementById('waiterAuthStoreMessage').textContent='Abra o endereço permanente da sua loja, enviado pelo administrador, para se cadastrar ou entrar.';
+                document.getElementById('waiterAuthError').textContent='Não foi possível identificar a loja neste endereço.';
+                showWaiterLogin();
+            }
         });
 
         function showWaiterLogin() {
@@ -938,7 +915,7 @@
             document.getElementById('waiterAuthTitle').textContent='Entrar como garçom';
         }
         function showWaiterRegister() {
-            if(!waiterInviteToken) return;
+            if(!waiterStoreId) return;
             document.getElementById('waiterAuthLogin').style.display='none';
             document.getElementById('waiterAuthRegister').style.display='block';
             document.getElementById('waiterAuthTitle').textContent='Criar conta de garçom';
@@ -972,7 +949,8 @@
             const password=document.getElementById('waiterRegisterPassword').value;
             if(password!==document.getElementById('waiterConfirmPassword').value) { error.textContent='As senhas não conferem.';return; }
             try {
-                const response=await fetch('/api/merchant-auth/waiter-register',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({inviteToken:waiterInviteToken,fullName:document.getElementById('waiterFullName').value,phone:document.getElementById('waiterPhone').value,email:document.getElementById('waiterRegisterEmail').value,password})});
+                if(!waiterStoreId) throw new Error('Abra o endereço permanente da sua loja para se cadastrar.');
+                const response=await fetch('/api/merchant-auth/waiter-register',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeId:waiterStoreId,fullName:document.getElementById('waiterFullName').value,phone:document.getElementById('waiterPhone').value,email:document.getElementById('waiterRegisterEmail').value,password})});
                 const result=await response.json();
                 if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível concluir o cadastro.');
                 activeWaiter=result.waiter;

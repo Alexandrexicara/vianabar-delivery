@@ -59,15 +59,6 @@ function ensureSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE(store_id,email)
     );
-    CREATE TABLE IF NOT EXISTS waiter_invites (
-      token_hash CHAR(64) PRIMARY KEY,
-      store_id VARCHAR(120) NOT NULL,
-      created_by VARCHAR(254),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      expires_at TIMESTAMPTZ NOT NULL,
-      used_at TIMESTAMPTZ
-    );
-    CREATE INDEX IF NOT EXISTS waiter_invites_store_expiry_idx ON waiter_invites(store_id,expires_at);
   `).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
@@ -416,82 +407,37 @@ router.post('/staff-logout', (_req,res) => {
   return res.json({success:true});
 });
 
-router.post('/waiter-invites', requireMerchant, async (req,res) => {
-  res.set('Cache-Control','no-store');
-  const storeId=cleanStoreId(req.merchant?.storeId);
-  if(!storeId) return res.status(400).json({success:false,error:'Não foi possível identificar a loja autenticada.'});
-  try {
-    await ensureSchema();
-    const token=crypto.randomBytes(32).toString('base64url');
-    const expiresAt=new Date(Date.now()+7*24*60*60*1000);
-    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
-    await pool.query('INSERT INTO waiter_invites(token_hash,store_id,created_by,expires_at) VALUES($1,$2,$3,$4)',[tokenHash,storeId,String(req.merchant.email||'').slice(0,254),expiresAt]);
-    return res.json({success:true,token,storeId,expiresAt:expiresAt.toISOString()});
-  } catch(error) {
-    console.error('[WAITER-AUTH] invite:',error.message);
-    return res.status(500).json({success:false,error:'Não foi possível gerar o convite do garçom.'});
-  }
-});
-
-router.get('/waiter-invites/:token', async (req,res) => {
-  res.set('Cache-Control','no-store');
-  const token=String(req.params.token||'');
-  if(!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return res.status(404).json({success:false,error:'Convite inválido ou expirado. Se já possui conta, entre abaixo com e-mail e senha; se ainda não se cadastrou, peça um novo convite.'});
-  try {
-    await ensureSchema();
-    const hash=crypto.createHash('sha256').update(token).digest('hex');
-    const result=await pool.query('SELECT store_id,expires_at FROM waiter_invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW()',[hash]);
-    const invite=result.rows[0];
-    if(!invite) return res.status(410).json({success:false,error:'Este convite já foi usado ou expirou. Se já possui conta, entre abaixo com e-mail e senha; se ainda não se cadastrou, peça um novo convite.'});
-    return res.json({success:true,storeId:invite.store_id,expiresAt:invite.expires_at});
-  } catch(error) {
-    console.error('[WAITER-AUTH] check invite:',error.message);
-    return res.status(500).json({success:false,error:'Não foi possível verificar o convite agora.'});
-  }
-});
-
 router.post('/waiter-register', async (req,res) => {
   res.set('Cache-Control','no-store');
   if(waiterRateLimited(req,res)) return;
-  const token=String(req.body?.inviteToken||'');
+  const storeId=cleanStoreId(req.body?.storeId);
   const email=cleanEmail(req.body?.email);
   const fullName=String(req.body?.fullName||'').trim();
   const phone=String(req.body?.phone||'').trim();
   const password=String(req.body?.password||'');
-  if(!/^[A-Za-z0-9_-]{40,60}$/.test(token)||!email||fullName.length<2||fullName.length>160||phone.length<8||phone.length>40||password.length<8||password.length>200) {
-    return res.status(400).json({success:false,error:'Informe nome, telefone, e-mail válido e senha com pelo menos 8 caracteres.'});
+  if(!storeId||!email||fullName.length<2||fullName.length>160||phone.length<8||phone.length>40||password.length<8||password.length>200) {
+    return res.status(400).json({success:false,error:'Informe nome, telefone, loja, e-mail válido e senha com pelo menos 8 caracteres.'});
   }
-  let client;
   try {
     await ensureSchema();
-    client=await pool.connect();
-    await client.query('BEGIN');
-    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
-    const inviteResult=await client.query('SELECT store_id FROM waiter_invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW() FOR UPDATE',[tokenHash]);
-    const invite=inviteResult.rows[0];
-    if(!invite) {
-      await client.query('ROLLBACK');
-      return res.status(410).json({success:false,error:'Este convite já foi usado ou expirou. Se já possui conta, entre com e-mail e senha; caso contrário, peça um novo convite.'});
-    }
+    const storeResult=await pool.query('SELECT 1 FROM merchant_users WHERE store_id=$1 AND is_active=TRUE LIMIT 1',[storeId]);
+    if(!storeResult.rowCount) return res.status(404).json({success:false,error:'Não encontramos esta loja. Abra o endereço compartilhado pelo administrador.'});
     const salt=crypto.randomBytes(16);
     const passwordHash=crypto.scryptSync(password,salt,64).toString('hex');
-    const result=await client.query(
+    const result=await pool.query(
       'INSERT INTO waiter_users(store_id,email,full_name,phone,password_salt,password_hash) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,store_id,email,full_name,phone',
-      [invite.store_id,email,fullName,phone,salt.toString('hex'),passwordHash]
+      [storeId,email,fullName,phone,salt.toString('hex'),passwordHash]
     );
-    await client.query('UPDATE waiter_invites SET used_at=NOW() WHERE token_hash=$1',[tokenHash]);
-    await client.query('COMMIT');
     const ip=String(req.ip||req.socket?.remoteAddress||'unknown');
     waiterAttempts.delete(ip);
     setWaiterCookie(res,result.rows[0]);
     const user=result.rows[0];
     return res.status(201).json({success:true,waiter:{id:String(user.id),storeId:user.store_id,email:user.email,fullName:user.full_name,phone:user.phone}});
   } catch(error) {
-    if(client) await client.query('ROLLBACK').catch(()=>{});
     if(error.code==='23505') return res.status(409).json({success:false,error:'Este e-mail já está cadastrado para esta loja. Entre com sua conta ou use outro e-mail.'});
     console.error('[WAITER-AUTH] register:',error.message);
     return res.status(500).json({success:false,error:'Não foi possível concluir o cadastro do garçom.'});
-  } finally { client?.release(); }
+  }
 });
 
 router.post('/waiter-login', async (req,res) => {
