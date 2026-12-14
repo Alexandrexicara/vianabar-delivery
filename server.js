@@ -295,7 +295,6 @@ wss.on('connection', async (ws, req) => {
   ws.merchantSession = merchantAuth.sessionFromCookieHeader(req.headers.cookie);
   const requestUrl = new URL(req.url || '/', 'http://localhost');
   ws.staffSession = merchantAuth.staffSessionFromWsTicket(requestUrl.searchParams.get('staffTicket'));
-  await ordersReady;
   const clientId = ++clientIdCounter;
   clients.set(clientId, ws);
   ws.clientId = clientId; // Attach clientId to the ws object for later reference
