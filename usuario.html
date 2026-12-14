@@ -1184,13 +1184,13 @@
     window.ws = null;
     window.cardapioStoreId = (function(){
         const params = new URLSearchParams(window.location.search);
-        return (params.get('loja') || 'main').slice(0,120);
+        return (params.get('loja') || params.get('storeId') || 'main').slice(0,120);
     })();
     window.selectedCardapioPayment = null;
 
     async function loadMerchantMenuSettings() {
         const params = new URLSearchParams(window.location.search);
-        const storeId = (params.get('loja') || 'main').slice(0,120);
+        const storeId = (params.get('loja') || params.get('storeId') || 'main').slice(0,120);
         window.cardapioStoreId = storeId;
         try {
             // As personalizações são globais: sempre buscar no PostgreSQL do backend,
@@ -1223,7 +1223,7 @@
         console.log('[DEBUG] Carregando cardápio do estabelecimento identificado pelo QR Code');
         const urlParams = new URLSearchParams(window.location.search);
         const isDeveloper = urlParams.get('developer') === 'true';
-        const storeId = (window.cardapioStoreId || urlParams.get('loja') || 'main').slice(0, 120);
+        const storeId = (window.cardapioStoreId || urlParams.get('loja') || urlParams.get('storeId') || 'main').slice(0, 120);
         const cacheKey = 'menuItems_' + storeId.replace(/[^a-zA-Z0-9_-]/g, '_');
         let menuItems = [];
         try {
@@ -2161,6 +2161,14 @@
     }
     
     document.addEventListener('DOMContentLoaded', async function() {
+        // Evita o GET nativo do formulário: além de não executar o cadastro,
+        // pode substituir ?loja=... e fazer o próximo carregamento consultar a loja "main".
+        const customerForm = document.getElementById('customerForm');
+        customerForm?.addEventListener('submit', function(event) {
+            event.preventDefault();
+            completeRegistration();
+        });
+
         // Primeiro carrega a personalização global da loja pelo storeId do QR Code.
         // Só depois aplica logo, fundo, cores e textos na tela do cliente.
         await loadMerchantMenuSettings();
