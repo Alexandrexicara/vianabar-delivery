@@ -53,12 +53,13 @@
     document.body.appendChild(nav);
   }
   let installEvent = null;
-  const key = 'dd-install-dismissed-until';
-  function dismissed() { try { return Number(localStorage.getItem(key) || 0) > Date.now(); } catch (_) { return false; } }
+  let installDismissedThisPage = false;
+  const installedKey = 'dd-app-installed';
+  function appWasInstalled() { try { return localStorage.getItem(installedKey) === '1'; } catch (_) { return false; } }
   function hideBanner() { document.querySelector('.dd-install-banner')?.remove(); }
   function showBanner() {
-    if (isMerchantPage()) return;
-    if (dismissed() || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+    if (location.pathname.toLowerCase() === '/totem.html') return;
+    if (installDismissedThisPage || appWasInstalled() || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
     if (document.querySelector('.dd-install-banner')) return;
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const banner = document.createElement('aside');
@@ -67,7 +68,7 @@
       (ios ? 'Tenha o Delivery Day na tela inicial: toque em Compartilhar e depois em “Adicionar à Tela de Início”.' : 'Acesse mais rápido, em uma janela própria, como um aplicativo.') +
       '</span><div class="dd-install-actions"><button type="button" class="dd-install-yes">' + (ios ? 'Como instalar' : 'Instalar aplicativo') + '</button><button type="button" class="dd-install-no">Agora não</button></div></div>';
     banner.querySelector('.dd-install-no').addEventListener('click', () => {
-      try { localStorage.setItem(key, String(Date.now() + 7 * 86400000)); } catch (_) {}
+      installDismissedThisPage = true;
       hideBanner();
     });
     banner.querySelector('.dd-install-yes').addEventListener('click', async () => {
@@ -85,6 +86,18 @@
     document.body.appendChild(banner);
   }
   const style = document.createElement('style'); style.textContent = STYLE; document.head.appendChild(style);
+  // A oferta pode aparecer em qualquer área do Delivery Day, mas não no tablet do totem.
+  if (location.pathname.toLowerCase() !== '/totem.html') {
+    if (!document.querySelector('link[rel="manifest"]')) {
+      const manifest = document.createElement('link');
+      manifest.rel = 'manifest';
+      manifest.href = '/manifest.webmanifest';
+      document.head.appendChild(manifest);
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(error => console.warn('[DELIVERY DAY] Não foi possível preparar a instalação:', error));
+    }
+  }
   // Oculta apenas o banner institucional antigo nas páginas das lojas.
   // O logo do comerciante continua sendo carregado por customizations.js.
   if (isMerchantPage()) {
@@ -94,8 +107,17 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { addNavigation(); showBanner(); });
   else { addNavigation(); showBanner(); }
-  window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installEvent = event; showBanner(); });
-  window.addEventListener('appinstalled', hideBanner);
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    try { localStorage.removeItem(installedKey); } catch (_) {}
+    installEvent = event;
+    showBanner();
+  });
+  window.addEventListener('appinstalled', () => {
+    installDismissedThisPage = true;
+    try { localStorage.setItem(installedKey, '1'); } catch (_) {}
+    hideBanner();
+  });
 })();
 
 /* Identidade visual: substitui emojis da interface por ícones Font Awesome consistentes. */
@@ -185,7 +207,7 @@
     ['/delivery.html','/totem.html','/cozinha.html','/balcao.html','/garcom.html','/usuario.html'].includes(location.pathname);
   const removePlatformMarks = () => {
     if (!isMerchantPage()) return;
-    document.querySelectorAll('.dd-brand-wrap, .dd-brand-mark, .dd-install-banner, [data-platform-logo], .dd-platform-logo').forEach(el => el.remove());
+    document.querySelectorAll('.dd-brand-wrap, .dd-brand-mark, [data-platform-logo], .dd-platform-logo').forEach(el => el.remove());
   };
   removePlatformMarks();
   if (document.body && !window.__ddMerchantLogoGuard) {
