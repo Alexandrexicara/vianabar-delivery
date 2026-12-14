@@ -868,18 +868,34 @@
             document.getElementById('waiterAuthLogin').addEventListener('submit',loginWaiter);
             document.getElementById('waiterAuthRegister').addEventListener('submit',registerWaiter);
             document.getElementById('waiterAuthScreen').style.display='block';
-            try {
-                const merchantResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
-                if(merchantResponse.ok) {
-                    const result=await merchantResponse.json();
-                    window.merchantSession=result.merchant||null;
-                    waiterStoreId=window.merchantSession?.storeId||waiterStoreId;
-                    if(!waiterStoreId) throw new Error('Não foi possível identificar a loja.');
-                    activeWaiter={id:'admin',storeId:waiterStoreId,fullName:'Administrador'};
-                    enterWaiterDashboard();
+            waiterInviteToken=new URLSearchParams(location.search).get('convite')||new URLSearchParams(location.search).get('invite')||'';
+
+            let invitationError='';
+            if(waiterInviteToken) {
+                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Cadastro de conta nova para a loja '+waiterStoreId+'.':'Validando seu convite de cadastro…';
+                showWaiterRegister();
+                try {
+                    const inviteResponse=await fetch('/api/merchant-auth/waiter-invites/'+encodeURIComponent(waiterInviteToken),{cache:'no-store'});
+                    const invite=await inviteResponse.json().catch(()=>({}));
+                    if(inviteResponse.ok&&invite.success) {
+                        if(waiterStoreId&&waiterStoreId!==invite.storeId) {
+                            invitationError='O link de convite não corresponde à loja informada.';
+                        } else {
+                            waiterStoreId=invite.storeId;
+                            document.getElementById('waiterAuthStoreMessage').textContent='Preencha seus dados para criar sua conta na loja '+waiterStoreId+'.';
+                            return;
+                        }
+                    } else if(inviteResponse.status===404||inviteResponse.status===410) {
+                        invitationError=invite.error||'Este convite já foi usado ou expirou. Entre abaixo com e-mail e senha ou peça um novo convite.';
+                    } else {
+                        document.getElementById('waiterAuthError').textContent='Não foi possível confirmar o convite agora. Confira sua conexão e tente enviar o cadastro novamente.';
+                        return;
+                    }
+                } catch(_) {
+                    document.getElementById('waiterAuthError').textContent='Não foi possível confirmar o convite agora. Confira sua conexão e tente enviar o cadastro novamente.';
                     return;
                 }
-            } catch(_) {}
+            }
 
             try {
                 const query=waiterStoreId?'?storeId='+encodeURIComponent(waiterStoreId):'';
@@ -893,26 +909,27 @@
                 }
             } catch(_) {}
 
-            waiterInviteToken=new URLSearchParams(location.search).get('convite')||new URLSearchParams(location.search).get('invite')||'';
-            const registerOption=document.getElementById('waiterRegisterOption');
-            if(waiterInviteToken) {
-                try {
-                    const inviteResponse=await fetch('/api/merchant-auth/waiter-invites/'+encodeURIComponent(waiterInviteToken),{cache:'no-store'});
-                    const invite=await inviteResponse.json();
-                    if(!inviteResponse.ok||!invite.success) throw new Error(invite.error||'Convite inválido ou expirado.');
-                    if(waiterStoreId&&waiterStoreId!==invite.storeId) throw new Error('O link de convite não corresponde à loja informada.');
-                    waiterStoreId=invite.storeId;
-                    document.getElementById('waiterAuthStoreMessage').textContent='Cadastro seguro para a loja '+waiterStoreId+'.';
-                    registerOption.style.display='block';
-                    showWaiterRegister();
-                } catch(error) {
-                    document.getElementById('waiterAuthError').textContent=error.message;
-                    showWaiterLogin();
-                }
-            } else {
-                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Abra o link da sua loja para acessar com e-mail e senha.';
+            if(invitationError) {
+                document.getElementById('waiterAuthError').textContent=invitationError;
+                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Entre com o link de acesso da sua loja.';
                 showWaiterLogin();
+                return;
             }
+
+            try {
+                const merchantResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
+                if(merchantResponse.ok) {
+                    const result=await merchantResponse.json();
+                    window.merchantSession=result.merchant||null;
+                    waiterStoreId=window.merchantSession?.storeId||waiterStoreId;
+                    if(!waiterStoreId) throw new Error('Não foi possível identificar a loja.');
+                    activeWaiter={id:'admin',storeId:waiterStoreId,fullName:'Administrador'};
+                    enterWaiterDashboard();
+                    return;
+                }
+            } catch(_) {}
+            document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Abra o link de acesso da sua loja para entrar com e-mail e senha.';
+            showWaiterLogin();
         });
 
         function showWaiterLogin() {

@@ -1743,20 +1743,16 @@
                 const inviteUrl=new URL('/garcom.html','https://delivery-day.netlify.app');
                 inviteUrl.searchParams.set('loja',result.storeId);
                 inviteUrl.searchParams.set('convite',result.token);
-                const waiterLoginUrl=new URL('/garcom.html','https://delivery-day.netlify.app');
-                waiterLoginUrl.searchParams.set('loja',result.storeId);
                 let panel=document.getElementById('waiterInvitePanel');
                 if(!panel){
                     panel=document.createElement('div');panel.id='waiterInvitePanel';
                     panel.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:18px;';
-                    panel.innerHTML='<section role="dialog" aria-modal="true" style="width:min(560px,100%);box-sizing:border-box;background:#fff;border-radius:14px;padding:24px;font-family:Arial,sans-serif"><button type="button" id="waiterInviteClose" style="float:right;border:0;background:transparent;font-size:24px;cursor:pointer" aria-label="Fechar">×</button><h2>Link de convite do garçom</h2><p>Convite individual: expira em 7 dias e é consumido no primeiro cadastro concluído.</p><p id="waiterInviteUrl" style="overflow-wrap:anywhere"></p><p id="waiterInviteExpiry"></p><button type="button" id="waiterInviteCopy" class="btn btn-primary">Copiar convite</button><hr><h3>Link de acesso para depois do cadastro</h3><p id="waiterLoginUrl" style="overflow-wrap:anywhere"></p><button type="button" id="waiterLoginCopy" class="btn btn-success">Copiar link de login</button></section>';
+                    panel.innerHTML='<section role="dialog" aria-modal="true" style="width:min(560px,100%);box-sizing:border-box;background:#fff;border-radius:14px;padding:24px;font-family:Arial,sans-serif"><button type="button" id="waiterInviteClose" style="float:right;border:0;background:transparent;font-size:24px;cursor:pointer" aria-label="Fechar">×</button><h2>Link da área do garçom</h2><p>Envie este único link ao novo garçom. Na primeira abertura, ele verá o formulário para criar a conta. Depois do cadastro, poderá usar o mesmo endereço para entrar com e-mail e senha.</p><p>Este convite vale por 7 dias e só pode criar uma conta. Para cadastrar outra pessoa, gere um novo link.</p><p id="waiterInviteUrl" style="overflow-wrap:anywhere"></p><p id="waiterInviteExpiry"></p><button type="button" id="waiterInviteCopy" class="btn btn-primary">Copiar link do garçom</button></section>';
                     document.body.appendChild(panel);panel.addEventListener('click',event=>{if(event.target===panel||event.target.id==='waiterInviteClose')panel.remove();});
                 }
                 panel.querySelector('#waiterInviteUrl').textContent=inviteUrl.toString();
-                panel.querySelector('#waiterLoginUrl').textContent=waiterLoginUrl.toString();
                 panel.querySelector('#waiterInviteExpiry').textContent='Válido até '+new Date(result.expiresAt).toLocaleString('pt-BR');
                 panel.querySelector('#waiterInviteCopy').onclick=async()=>{try{await navigator.clipboard.writeText(inviteUrl.toString());alert('Link copiado.');}catch(_){window.prompt('Copie o link de convite:',inviteUrl.toString());}};
-                panel.querySelector('#waiterLoginCopy').onclick=async()=>{try{await navigator.clipboard.writeText(waiterLoginUrl.toString());alert('Link de login copiado.');}catch(_){window.prompt('Copie o link de login:',waiterLoginUrl.toString());}};
             } catch(error) { alert(error.message||'Não foi possível gerar o convite.'); }
         }
         
