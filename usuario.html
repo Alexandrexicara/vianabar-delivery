@@ -987,7 +987,7 @@
                 </div>
                 <div class="payment-option" onclick="selectPayment('card', event)">
                     <h3>Pagamento com Cartão</h3>
-                    <p>O garçom levará a maquininha até sua mesa.</p>
+                    <p>Pague online pelo Checkout Pro do Mercado Pago.</p>
                     <button class="btn btn-card" style="margin-top: 10px; width: 100%;">Pagar com Cartão</button>
                 </div>
                 <div class="payment-option" onclick="selectPayment('cash', event)">
@@ -1030,11 +1030,11 @@
             
             <div id="cardPayment" class="display-none text-center">
                 <h3>Pagamento com Cartão</h3>
-                <p>O garçom virá até sua mesa com a maquininha.</p>
+                <p>Você será encaminhado ao Checkout Pro do Mercado Pago para pagar online a conta total da mesa.</p>
                 <div style="margin: 20px 0;">
-                    <button class="btn btn-card" onclick="requestTableAccountPayment('card')" style="margin: 5px;">Pagar conta com cartão na mesa</button>
+                    <button class="btn btn-card" onclick="createTableAccountCard()" style="margin: 5px;">Pagar conta online com cartão</button>
                 </div>
-                <p><small>O pagamento será processado na sua mesa.</small></p>
+                <p><small>A confirmação do pagamento é automática; não solicite outro pagamento enquanto o checkout estiver pendente.</small></p>
             </div>
             
             <div id="cashPayment" class="display-none text-center">
@@ -1504,7 +1504,7 @@
         try {
             const response = await fetch('/api/cardapio/orders/table-bill/checkout', {
                 method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
-                body:JSON.stringify({storeId:window.cardapioStoreId||'main',tableNumber:customerData.tableNumber,customer:customerData})
+                body:JSON.stringify({storeId:window.cardapioStoreId||'main',tableNumber:customerData.tableNumber,customer:customerData,paymentMethod:'pix'})
             });
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível gerar o Pix da conta.');
@@ -1534,6 +1534,36 @@
         } catch (error) {
             alert(error.message);
             if (button) { button.disabled=false; button.textContent='Gerar Pix da conta da mesa'; }
+        }
+    }
+
+    async function createTableAccountCard() {
+        const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
+        if (!customerData?.tableNumber) {
+            alert('Identifique sua mesa antes de iniciar o pagamento.');
+            showSection('registration');
+            return;
+        }
+        const button = document.querySelector('#cardPayment button.btn-card');
+        if (button) { button.disabled = true; button.textContent = 'Preparando checkout do Mercado Pago...'; }
+        try {
+            const response = await fetch('/api/cardapio/orders/table-bill/checkout', {
+                method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+                body:JSON.stringify({storeId:window.cardapioStoreId||'main',tableNumber:customerData.tableNumber,customer:customerData,paymentMethod:'card'})
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível iniciar o checkout de cartão.');
+            const payment = result.payment || {};
+            const checkoutUrl = String(payment.paymentLinkUrl || '');
+            if (!/^https:\/\/([a-z0-9-]+\.)*mercadopago\.com(\.br)?\//i.test(checkoutUrl)) {
+                throw new Error('O Mercado Pago não retornou um endereço de checkout seguro. Não tente pagar novamente; peça ao estabelecimento para conferir a cobrança.');
+            }
+            localStorage.setItem('currentCardapioOrderId',String(result.orderId));
+            if (window.ws?.readyState===WebSocket.OPEN) window.ws.send(JSON.stringify({type:'trackCardapioOrder',orderId:String(result.orderId)}));
+            window.location.assign(checkoutUrl);
+        } catch (error) {
+            alert(error.message);
+            if (button) { button.disabled=false; button.textContent='Pagar conta online com cartão'; }
         }
     }
 

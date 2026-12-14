@@ -96,6 +96,8 @@ router.post('/webhook', async (req, res) => {
     if (!tx.rowCount) return res.status(200).json({ success: true, ignored: true });
     const row = tx.rows[0];
     const tableMeta = tableAccountService.accountMeta(row.delivery_data);
+    const accountPaymentMethod = tableMeta && ['pix','card'].includes(row.delivery_data?.tableAccountPaymentMethod)
+      ? row.delivery_data.tableAccountPaymentMethod : 'pix';
     const eventKey = String(payment.id) + ':' + String(payment.status || 'unknown');
     await mp.pool.query(
       `INSERT INTO mercadopago_webhook_events(event_key,payment_id,payload)
@@ -141,7 +143,7 @@ router.post('/webhook', async (req, res) => {
              WHERE id=$1 AND status<>'paid'`,
             [row.id, String(payment.id), JSON.stringify(payment)]
           );
-          const account = await tableAccountService.settle(client,row,'pix');
+          const account = await tableAccountService.settle(client,row,tableMeta ? accountPaymentMethod : 'pix');
           if (!account) await client.query(
             `UPDATE cardapio_orders SET payment_status='paid',updated_at=NOW()
              WHERE id=$1 AND payment_status<>'paid'`, [row.order_id]
@@ -188,7 +190,7 @@ router.post('/webhook', async (req, res) => {
             `SELECT id,subtotal_cents,total_cents,platform_fee_cents FROM cardapio_orders WHERE id=ANY($1::varchar[]) AND store_id=$2`,
             [tableMeta.ids,o.store_id]
           );
-          orderEvents.emit('order.tableAccountSettled',{storeId:o.store_id,tableNumber:o.table_number,paymentMethod:'pix',orders:settled.rows});
+          orderEvents.emit('order.tableAccountSettled',{storeId:o.store_id,tableNumber:o.table_number,paymentMethod:accountPaymentMethod,orders:settled.rows});
         }
       }
       }

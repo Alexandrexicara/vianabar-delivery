@@ -2,7 +2,8 @@
 
 const ACCOUNT_KEYS = [
   'tableAccountPaymentPending','tableAccountOrderIds','tableAccountFeeCents',
-  'tableAccountSubtotalCents','tableAccountTotalCents','tableAccountCorrelationId'
+  'tableAccountSubtotalCents','tableAccountTotalCents','tableAccountCorrelationId',
+  'tableAccountPaymentMethod'
 ];
 
 function accountMeta(deliveryData) {
@@ -22,7 +23,7 @@ function accountMeta(deliveryData) {
 async function settle(client, row, paymentMethod) {
   const meta = accountMeta(row.delivery_data);
   if (!meta) return null;
-  if (!meta.ids.includes(String(row.order_id || row.id))) throw new Error('A comanda principal não pertence à conta Pix.');
+  if (!meta.ids.includes(String(row.order_id || row.id))) throw new Error('A comanda principal não pertence à conta da mesa.');
   const locked = await client.query(
     `SELECT id,store_id,table_number,subtotal_cents FROM cardapio_orders
      WHERE id=ANY($1::varchar[]) AND store_id=$2 AND order_type='table' FOR UPDATE`,
@@ -33,13 +34,13 @@ async function settle(client, row, paymentMethod) {
   }
   const total = locked.rows.reduce((sum,item)=>sum+Number(item.subtotal_cents||0),0);
   if (total !== meta.subtotalCents || total + meta.feeCents !== meta.totalCents || meta.totalCents !== Number(row.amount_cents)) {
-    throw new Error('O total da conta Pix não corresponde às comandas atuais.');
+    throw new Error('O total da conta não corresponde às comandas atuais.');
   }
   const updated = await client.query(
     `UPDATE cardapio_orders o SET payment_status='paid',payment_method=$3,
        platform_fee_cents=CASE WHEN o.id=$4 THEN $5 ELSE 0 END,
        total_cents=o.subtotal_cents+CASE WHEN o.id=$4 THEN $5 ELSE 0 END,
-       delivery_data=o.delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId',updated_at=NOW()
+       delivery_data=o.delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId'-'tableAccountPaymentMethod',updated_at=NOW()
      WHERE o.id=ANY($1::varchar[]) AND o.store_id=$2 RETURNING o.id,o.subtotal_cents,o.total_cents,o.platform_fee_cents`,
     [meta.ids,row.store_id,paymentMethod,String(row.order_id||row.id),meta.feeCents]
   );
@@ -50,7 +51,7 @@ async function release(client, row) {
   const meta = accountMeta(row.delivery_data);
   if (!meta) return null;
   await client.query(
-    `UPDATE cardapio_orders SET delivery_data=delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId',updated_at=NOW()
+    `UPDATE cardapio_orders SET delivery_data=delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId'-'tableAccountPaymentMethod',updated_at=NOW()
      WHERE id=ANY($1::varchar[]) AND store_id=$2 AND payment_status='awaiting_in_person'`,
     [meta.ids,row.store_id]
   );

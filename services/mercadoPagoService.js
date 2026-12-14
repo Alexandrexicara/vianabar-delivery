@@ -199,7 +199,7 @@ async function createPixPayment({ storeId, orderId, amountCents, description, pa
   };
 }
 
-async function createPreference({ storeId, orderId, amountCents, description }) {
+async function createPreference({ storeId, orderId, amountCents, description, paymentMethod }) {
   const { token } = await accessTokenForStore(storeId);
   const base = String(process.env.PUBLIC_API_URL || 'https://vianabar-delivery.onrender.com').replace(/\/$/, '');
   const body = {
@@ -209,6 +209,13 @@ async function createPreference({ storeId, orderId, amountCents, description }) 
     metadata:{ store_id:String(storeId), order_id:String(orderId) },
     notification_url:base + '/mercadopago/webhook'
   };
+  // A preferência do cartão é hospedada no Checkout Pro. Removemos Pix e
+  // pagamentos offline para que o cliente conclua o fluxo pela opção de cartão.
+  if (paymentMethod === 'card') {
+    body.payment_methods = {
+      excluded_payment_types: [{id:'ticket'},{id:'bank_transfer'},{id:'atm'}]
+    };
+  }
   const back = String(process.env.MERCADOPAGO_BACK_URL || 'https://delivery-day.netlify.app/').trim();
   if (/^https:\/\//i.test(back)) {
     body.back_urls = { success:back, pending:back, failure:back };

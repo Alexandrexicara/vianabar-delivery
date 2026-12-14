@@ -299,13 +299,15 @@ router.get('/table-bill', requireMerchant, async (req, res) => {
   }
 });
 
-// Cria uma única cobrança Pix pelo total acumulado da mesa, com a taxa fixa aplicada uma vez.
+// Cria uma única cobrança online pelo total acumulado da mesa, com a taxa fixa aplicada uma vez.
 router.post('/table-bill/checkout', async (req, res) => {
   const storeId = cleanStoreId(req.body?.storeId);
   const tableNumber = cleanText(req.body?.tableNumber || req.body?.customer?.tableNumber,40);
   const requesterName = cleanText(req.body?.customer?.fullName || req.body?.customer?.name,160).toLowerCase();
   const requesterPhone = String(req.body?.customer?.phone || req.body?.customer?.telephone || '').replace(/\D/g,'');
+  const paymentMethod = String(req.body?.paymentMethod || 'pix').toLowerCase();
   if (!storeId || !tableNumber) return res.status(400).json({success:false,error:'Estabelecimento ou mesa inválidos.'});
+  if (!['pix','card'].includes(paymentMethod)) return res.status(400).json({success:false,error:'Escolha Pix ou cartão para pagar online.'});
   const client = await pool.connect();
   let account, provider, correlationId, firstOrderId, chargeCreated = false;
   try {
@@ -321,7 +323,7 @@ router.post('/table-bill/checkout', async (req, res) => {
     const isTableCustomer = open.rows.some(row => String(row.customer_name||'').trim().toLowerCase()===requesterName && String(row.customer_phone||'').replace(/\D/g,'')===requesterPhone && requesterName && requesterPhone);
     if (!isTableCustomer) { await client.query('ROLLBACK'); return res.status(403).json({success:false,error:'O nome e telefone informados não correspondem a uma comanda aberta nesta mesa.'}); }
     if (open.rows.some(row=>row.delivery_data?.tableAccountPaymentPending===true)) {
-      await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'Já existe uma cobrança Pix pendente para esta mesa.'});
+      await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'Já existe uma cobrança online pendente para esta mesa.'});
     }
     account = open.rows;
     firstOrderId = String(account[0].id);
@@ -331,12 +333,13 @@ router.post('/table-bill/checkout', async (req, res) => {
     const amountCents = subtotalCents + feeCents;
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) { await client.query('ROLLBACK'); return res.status(400).json({success:false,error:'O total da conta é inválido.'}); }
     const settings = await client.query("SELECT settings->>'paymentProvider' AS provider FROM merchant_settings WHERE store_id=$1",[storeId]);
-    provider = settings.rows[0]?.provider || null;
-    if (!provider) provider = await mercadoPago.getAccount(storeId) ? 'mercadopago' : 'woovi';
-    if (!['woovi','mercadopago'].includes(provider)) { await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'O Pix não está disponível para este estabelecimento.'}); }
+    provider = paymentMethod === 'card' ? 'mercadopago' : (settings.rows[0]?.provider || null);
+    if (!provider && paymentMethod === 'pix') provider = await mercadoPago.getAccount(storeId) ? 'mercadopago' : 'woovi';
+    if (!['woovi','mercadopago'].includes(provider)) { await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'O meio de pagamento não está disponível para este estabelecimento.'}); }
     if (provider === 'mercadopago') {
       if (!(await mercadoPago.getAccount(storeId))) { await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'A conta Mercado Pago do estabelecimento não está conectada.'}); }
     } else {
+      if (paymentMethod !== 'pix') { await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'O pagamento com cartão online exige que o estabelecimento conecte o Mercado Pago.'}); }
       const wooviAccount = await woovi.getMerchantAccount(storeId);
       if (!wooviAccount || wooviAccount.status !== 'active' || !wooviAccount.webhook_registered) { await client.query('ROLLBACK'); return res.status(409).json({success:false,error:'A conta Pix do estabelecimento não está conectada.'}); }
     }
@@ -345,7 +348,7 @@ router.post('/table-bill/checkout', async (req, res) => {
     await client.query(
       `UPDATE cardapio_orders SET delivery_data=COALESCE(delivery_data,'{}'::jsonb)||$3::jsonb,updated_at=NOW()
        WHERE id=ANY($1::varchar[]) AND store_id=$2`,
-      [ids,storeId,JSON.stringify({tableAccountPaymentPending:true,tableAccountOrderIds:ids,tableAccountFeeCents:feeCents,tableAccountSubtotalCents:subtotalCents,tableAccountTotalCents:amountCents,tableAccountCorrelationId:correlationId})]
+      [ids,storeId,JSON.stringify({tableAccountPaymentPending:true,tableAccountOrderIds:ids,tableAccountFeeCents:feeCents,tableAccountSubtotalCents:subtotalCents,tableAccountTotalCents:amountCents,tableAccountCorrelationId:correlationId,tableAccountPaymentMethod:paymentMethod})]
     );
     const tx = await client.query(
       `INSERT INTO cardapio_payment_transactions(order_id,store_id,provider,correlation_id,amount_cents,status)
@@ -360,26 +363,29 @@ router.post('/table-bill/checkout', async (req, res) => {
     await client.query('COMMIT');
     const customerName = cleanText(req.body?.customer?.fullName || req.body?.customer?.name || account[0].customer_name || 'Cliente',120);
     const checkout = provider === 'mercadopago'
-      ? await mercadoPago.createPixPayment({storeId,orderId:correlationId,amountCents,description:`Conta mesa ${tableNumber} - ${customerName}`,payer:{name:customerName,email:req.body?.customer?.email}})
+      ? paymentMethod === 'pix'
+        ? await mercadoPago.createPixPayment({storeId,orderId:correlationId,amountCents,description:`Conta mesa ${tableNumber} - ${customerName}`,payer:{name:customerName,email:req.body?.customer?.email}})
+        : await mercadoPago.createPreference({storeId,orderId:correlationId,amountCents,description:`Conta mesa ${tableNumber} - ${customerName}`,paymentMethod:'card'})
       : await woovi.createCharge({storeId,orderId:correlationId,amountCents,comment:`Conta mesa ${tableNumber}`});
     chargeCreated = true;
-    if (!checkout.brCode) throw new Error('O provedor não retornou um código Pix utilizável. A cobrança pode estar ativa; verifique com o estabelecimento antes de tentar novamente.');
+    if (paymentMethod === 'pix' && !checkout.brCode) throw new Error('O provedor não retornou um código Pix utilizável. A cobrança pode estar ativa; verifique com o estabelecimento antes de tentar novamente.');
+    if (paymentMethod === 'card' && !checkout.paymentLinkUrl) throw new Error('O Mercado Pago não retornou um link de checkout válido.');
     await pool.query(
       `UPDATE cardapio_payment_transactions SET provider_charge_id=$2,status='active',br_code=$3,qr_code_image=$4,
        payment_link_url=$5,provider_payload=$6::jsonb,updated_at=NOW() WHERE order_id=$1 AND correlation_id=$7`,
-      [firstOrderId,checkout.providerChargeId||null,checkout.brCode||null,checkout.qrCodeImage||null,checkout.paymentLinkUrl||null,JSON.stringify(checkout.payload||{}),correlationId]
+      [firstOrderId,checkout.providerChargeId||checkout.preferenceId||null,checkout.brCode||null,checkout.qrCodeImage||null,checkout.paymentLinkUrl||null,JSON.stringify(checkout.payload||{}),correlationId]
     );
-    return res.status(201).json({success:true,orderId:firstOrderId,account:{tableNumber,orderCount:account.length,subtotal:subtotalCents/100,platformFee:feeCents/100,total:amountCents/100},payment:{provider,method:'pix',status:'pending',amount:amountCents/100,brCode:checkout.brCode,qrCodeImage:checkout.qrCodeImage||null,paymentLinkUrl:checkout.paymentLinkUrl||null,expiresAt:checkout.expiresAt||null}});
+    return res.status(201).json({success:true,orderId:firstOrderId,account:{tableNumber,orderCount:account.length,subtotal:subtotalCents/100,platformFee:feeCents/100,total:amountCents/100},payment:{provider,method:paymentMethod,status:'pending',amount:amountCents/100,brCode:checkout.brCode||null,qrCodeImage:checkout.qrCodeImage||null,paymentLinkUrl:checkout.paymentLinkUrl||null,expiresAt:checkout.expiresAt||null}});
   } catch (error) {
     await client.query('ROLLBACK').catch(()=>{});
     if (correlationId && firstOrderId && !chargeCreated) {
-      await pool.query("UPDATE cardapio_orders SET delivery_data=delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId',updated_at=NOW() WHERE store_id=$1 AND table_number=$2 AND delivery_data->>'tableAccountCorrelationId'=$3",[storeId,tableNumber,correlationId]).catch(()=>{});
+      await pool.query("UPDATE cardapio_orders SET delivery_data=delivery_data-'tableAccountPaymentPending'-'tableAccountOrderIds'-'tableAccountFeeCents'-'tableAccountSubtotalCents'-'tableAccountTotalCents'-'tableAccountCorrelationId'-'tableAccountPaymentMethod',updated_at=NOW() WHERE store_id=$1 AND table_number=$2 AND delivery_data->>'tableAccountCorrelationId'=$3",[storeId,tableNumber,correlationId]).catch(()=>{});
       await pool.query("UPDATE cardapio_payment_transactions SET status='failed',updated_at=NOW() WHERE order_id=$1 AND correlation_id=$2 AND status<>'paid'",[firstOrderId,correlationId]).catch(()=>{});
     }
-    console.error('[CARDAPIO-ORDERS] Pix agregado da mesa falhou:',error.message);
+    console.error('[CARDAPIO-ORDERS] Checkout agregado da mesa falhou:',error.message);
     const safeMessage = chargeCreated
       ? 'O provedor pode ter criado a cobrança, mas os dados não puderam ser exibidos. Não tente pagar novamente; solicite a conferência ao estabelecimento.'
-      : String(error.message||'Não foi possível gerar o Pix. Nenhum pagamento foi confirmado.');
+      : String(error.message||'Não foi possível iniciar o pagamento. Nenhum pagamento foi confirmado.');
     return res.status(502).json({success:false,error:safeMessage.slice(0,700)});
   } finally { client.release(); }
 });
