@@ -446,8 +446,9 @@
 
 <script src="/delivery-day-ui.js" defer></script>
     <script src="/creator-access.js"></script>
+    <script src="/staff-access.js" defer></script>
 </head>
-<body>
+<body data-staff-area="kitchen" class="staff-locked">
 
     <!-- Header Banner Space -->
     <div class="header-banner">
@@ -506,14 +507,6 @@
 
     <script>
         // DOM Ready
-        document.addEventListener('DOMContentLoaded', async function() {
-            try {
-                const auth = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
-                if (!auth.ok) throw new Error('Sessão ausente');
-                initWebSocket();
-            } catch (_) { location.replace('https://delivery-day.netlify.app/login.html'); }
-        });
-
         // Show tab
         function showTab(tabName) {
             // Hide all content sections
@@ -557,9 +550,10 @@
         }
 
         // Initialize WebSocket connection
-        function initWebSocket() {
+        async function initWebSocket() {
+            if (!window.staffAccessEnabled || window.staffLoggingOut) return;
             // Check if we're already connected
-            if (window.ws && window.ws.readyState === WebSocket.OPEN) {
+            if (window.ws && [WebSocket.OPEN, WebSocket.CONNECTING].includes(window.ws.readyState)) {
                 console.log('Já conectado ao servidor WebSocket');
                 return;
             }
@@ -571,11 +565,15 @@
             
             // Connect using dynamic URL
             const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-            const wsUrl = isLocal
+            const wsBaseUrl = isLocal
                 ? `ws://${window.location.hostname}:3002`
                 : 'wss://vianabar-delivery.onrender.com';
-            
+            let wsUrl;
+            try { wsUrl = await window.getStaffWebSocketUrl(wsBaseUrl); }
+            catch (error) { console.warn('[COZINHA] Sessão WebSocket indisponível:', error.message); return; }
+
             const ws = new WebSocket(wsUrl);
+            window.ws = ws;
             
             ws.onopen = function() {
                 console.log('Conectado ao servidor WebSocket');
@@ -584,24 +582,21 @@
                 // Send kitchen login message to identify this connection as kitchen staff
                 if (window.ws && window.ws.readyState === WebSocket.OPEN) {
                     window.ws.send(JSON.stringify({
-                        type: 'kitchenLogin',
-                        storeId: (function(){const p=new URLSearchParams(location.search);let d={};try{d=JSON.parse(localStorage.getItem('establishmentData')||'{}')}catch(e){};const n=String(d.establishmentName||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');return p.get('loja')||d.uniqueId||n||'main'})()
-                    }));
-                }
-                
-                // Request existing orders when connection is established
-                if (window.ws && window.ws.readyState === WebSocket.OPEN) {
-                    window.ws.send(JSON.stringify({
-                        type: 'getExistingOrders'
+                        type: 'kitchenLogin'
                     }));
                 }
             };
             
             ws.onmessage = function(event) {
                 const data = JSON.parse(event.data);
+                if (data.type === 'authRequired') {
+                    window.requireStaffCode(data.message || 'A sessão da cozinha expirou. Digite o código novamente.');
+                    return;
+                }
                 
                 if (data.type === 'kitchenLoginSuccess') {
                     console.log('Kitchen login successful');
+                    window.ws.send(JSON.stringify({type:'getExistingOrders'}));
                 } else if (data.type === 'existingOrders') {
                     // Load existing orders into the kitchen section
                     var orders = data.orders || [];
@@ -637,13 +632,11 @@
             ws.onclose = function() {
                 console.log('Conexão WebSocket fechada');
                 // Try to reconnect after 5 seconds
-                setTimeout(initWebSocket, 5000);
+                if (window.staffAccessEnabled && !window.staffLoggingOut) setTimeout(initWebSocket, 5000);
             };
             
             ws.onerror = function(error) {
                 console.error('Erro na conexão WebSocket:', error);
-                // Try to reconnect after 5 seconds
-                setTimeout(initWebSocket, 5000);
             };
         }
         

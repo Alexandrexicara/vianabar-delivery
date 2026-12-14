@@ -15,8 +15,10 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 const COOKIE = 'merchant_session';
+const STAFF_COOKIE = 'staff_session';
 const SESSION_SECONDS = 8 *  60 * 60;
 const attempts = new Map();
+const staffAttempts = new Map();
 let schemaPromise;
 
 function ensureSchema() {
@@ -34,6 +36,15 @@ function ensureSchema() {
       UNIQUE(store_id,email)
     );
     CREATE INDEX IF NOT EXISTS merchant_users_email_idx ON merchant_users(LOWER(email));
+    CREATE TABLE IF NOT EXISTS merchant_staff_codes (
+      store_id VARCHAR(120) NOT NULL,
+      area VARCHAR(20) NOT NULL CHECK (area IN ('kitchen','counter')),
+      code_salt TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      version BIGINT NOT NULL DEFAULT 1,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(store_id,area)
+    );
   `).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
@@ -69,6 +80,56 @@ function sessionFromCookieHeader(header) {
     if (payload.role !== 'admin' || !payload.storeId || payload.exp < Math.floor(Date.now() / 1000)) return null;
     return payload;
   } catch (_) { return null; }
+}
+function signedToken(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return body + '.' + sign(body);
+}
+function verifySignedToken(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return null;
+  try {
+    const expected = Buffer.from(sign(parts[0]), 'base64url');
+    const supplied = Buffer.from(parts[1], 'base64url');
+    if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch (_) { return null; }
+}
+function staffSessionFromCookieHeader(header) {
+  try {
+    const payload = verifySignedToken(parseCookies(header)[STAFF_COOKIE]);
+    if (payload?.kind !== 'staff' || !['kitchen','counter'].includes(payload.area) || !payload.storeId || !payload.codeVersion) return null;
+    return payload;
+  } catch (_) { return null; }
+}
+function staffSessionFromWsTicket(ticket) {
+  const payload = verifySignedToken(ticket);
+  if (payload?.kind !== 'staff-ws' || !['kitchen','counter'].includes(payload.area) || !payload.storeId || !payload.codeVersion || !payload.sessionExp || payload.sessionExp < Math.floor(Date.now()/1000)) return null;
+  return {kind:'staff',area:payload.area,storeId:payload.storeId,codeVersion:String(payload.codeVersion),exp:payload.sessionExp};
+}
+async function validateStaffSession(session) {
+  if (!session || !['kitchen','counter'].includes(session.area) || !cleanStoreId(session.storeId) || !session.exp || session.exp < Math.floor(Date.now()/1000)) return false;
+  try {
+    await ensureSchema();
+    const result = await pool.query('SELECT version FROM merchant_staff_codes WHERE store_id=$1 AND area=$2',[session.storeId,session.area]);
+    return result.rowCount > 0 && String(result.rows[0].version) === String(session.codeVersion);
+  } catch (_) { return false; }
+}
+function clearStaffCookie(res) {
+  res.clearCookie(STAFF_COOKIE,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/'});
+}
+function staffLoginRateLimited(ip) {
+  const now=Date.now();
+  const entry=staffAttempts.get(ip)||{count:0,until:now+15*60*1000};
+  if(entry.until<=now){entry.count=0;entry.until=now+15*60*1000;}
+  if(entry.count>=8){staffAttempts.set(ip,entry);return true;}
+  entry.count++;staffAttempts.set(ip,entry);return false;
+}
+function normalizeStaffCode(value) {
+  const code=String(value||'').toUpperCase().replace(/[^A-F0-9]/g,'');
+  return /^[A-F0-9]{12}$/.test(code)?code:null;
 }
 function requireMerchant(req, res, next) {
   if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
@@ -212,6 +273,87 @@ router.post('/login', async (req, res) => {
     res.status(500).json({ success: false, error: 'Não foi possível validar o acesso.' });
   }
 });
+router.post('/staff-codes/:area/rotate', requireMerchant, async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const area=String(req.params.area||'').toLowerCase();
+  if(!['kitchen','counter'].includes(area)) return res.status(400).json({success:false,error:'Área de staff inválida.'});
+  const storeId=cleanStoreId(req.merchant.storeId);
+  if(!storeId) return res.status(400).json({success:false,error:'Loja inválida na sessão do administrador.'});
+  try {
+    await ensureSchema();
+    const code=crypto.randomBytes(6).toString('hex').toUpperCase();
+    const salt=crypto.randomBytes(16).toString('hex');
+    const hash=crypto.scryptSync(code,salt,64).toString('hex');
+    const result=await pool.query(
+      `INSERT INTO merchant_staff_codes(store_id,area,code_salt,code_hash,version,updated_at)
+       VALUES($1,$2,$3,$4,1,NOW())
+       ON CONFLICT(store_id,area) DO UPDATE SET code_salt=EXCLUDED.code_salt,code_hash=EXCLUDED.code_hash,
+         version=merchant_staff_codes.version+1,updated_at=NOW() RETURNING version`,
+      [storeId,area,salt,hash]
+    );
+    return res.json({success:true,area,storeId,code:code.match(/.{1,4}/g).join('-'),version:String(result.rows[0].version)});
+  } catch(error) {
+    console.error('[MERCHANT-AUTH] rotate staff code:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível gerar o código desta área.'});
+  }
+});
+
+router.post('/staff-login', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const ip=String(req.ip||req.socket?.remoteAddress||'unknown');
+  if(staffLoginRateLimited(ip)) return res.status(429).json({success:false,error:'Muitas tentativas. Aguarde 15 minutos antes de tentar novamente.'});
+  const area=String(req.body?.area||'').toLowerCase();
+  const storeId=cleanStoreId(req.body?.storeId);
+  const code=normalizeStaffCode(req.body?.code);
+  if(!['kitchen','counter'].includes(area)||!storeId||!code) return res.status(400).json({success:false,error:'Informe o link correto do setor e o código fornecido pelo administrador.'});
+  try {
+    await ensureSchema();
+    const result=await pool.query('SELECT code_salt,code_hash,version FROM merchant_staff_codes WHERE store_id=$1 AND area=$2',[storeId,area]);
+    const saved=result.rows[0];
+    let valid=false;
+    if(saved){
+      const actual=crypto.scryptSync(code,saved.code_salt,64);
+      const expected=Buffer.from(saved.code_hash,'hex');
+      valid=actual.length===expected.length&&crypto.timingSafeEqual(actual,expected);
+    }
+    if(!valid) return res.status(401).json({success:false,error:'Código inválido para esta área. Confira se recebeu o código atual.'});
+    staffAttempts.delete(ip);
+    const payload={kind:'staff',area,storeId,codeVersion:String(saved.version),exp:Math.floor(Date.now()/1000)+SESSION_SECONDS};
+    res.cookie(STAFF_COOKIE,signedToken(payload),{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/',maxAge:SESSION_SECONDS*1000});
+    return res.json({success:true,area,storeId,expiresIn:SESSION_SECONDS});
+  } catch(error) {
+    console.error('[MERCHANT-AUTH] staff login:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível validar o código agora.'});
+  }
+});
+
+router.get('/staff-session', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const area=String(req.query.area||'').toLowerCase();
+  const session=staffSessionFromCookieHeader(req.headers.cookie);
+  if(!session||session.area!==area||!(await validateStaffSession(session))){
+    clearStaffCookie(res);
+    return res.status(401).json({success:false,error:'Sessão deste setor ausente ou expirada.'});
+  }
+  return res.json({success:true,area:session.area,storeId:session.storeId,expiresAt:session.exp});
+});
+
+router.post('/staff-ws-ticket', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const session=staffSessionFromCookieHeader(req.headers.cookie);
+  if(!session||!(await validateStaffSession(session))){
+    clearStaffCookie(res);
+    return res.status(401).json({success:false,error:'Sessão deste setor ausente ou expirada.'});
+  }
+  const ticket=signedToken({kind:'staff-ws',area:session.area,storeId:session.storeId,codeVersion:String(session.codeVersion),sessionExp:session.exp,exp:Math.floor(Date.now()/1000)+60});
+  return res.json({success:true,ticket});
+});
+
+router.post('/staff-logout', (_req,res) => {
+  clearStaffCookie(res);
+  return res.json({success:true});
+});
+
 router.get('/session', requireMerchant, (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, merchant: { email: req.merchant.email, storeId: req.merchant.storeId, role: req.merchant.role } });
@@ -221,4 +363,4 @@ router.post('/logout', (_req, res) => {
   res.json({ success: true });
 });
 
-module.exports = { router, requireMerchant, sessionFromCookieHeader, pool, ensureSchema };
+module.exports = { router, requireMerchant, sessionFromCookieHeader, staffSessionFromCookieHeader, staffSessionFromWsTicket, validateStaffSession, pool, ensureSchema };

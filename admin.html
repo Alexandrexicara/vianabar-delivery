@@ -804,8 +804,8 @@
             <div class="tab" onclick="showTab('notifications')" style="background: linear-gradient(135deg, #795548, #5d4037); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Notificações</div>
             <div class="tab" onclick="showTab('history')" style="background: linear-gradient(135deg, #9e9e9e, #757575); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Histórico</div>
             <div class="tab" onclick="showTab('combined')" style="background: linear-gradient(135deg, #2196f3, #1976d2); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Pedidos Combinados</div>
-            <div class="tab" onclick="openMerchantStaffModule('cozinha.html')" style="background: linear-gradient(135deg, #ff5722, #e64a19); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Cozinha HTML</div>
-            <div class="tab" onclick="openMerchantStaffModule('balcao.html')" style="background: linear-gradient(135deg, #4caf50, #388e3c); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Balcão HTML</div>
+            <div class="tab" onclick="manageStaffAccess('kitchen')" style="background: linear-gradient(135deg, #ff5722, #e64a19); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Cozinha HTML</div>
+            <div class="tab" onclick="manageStaffAccess('counter')" style="background: linear-gradient(135deg, #4caf50, #388e3c); color: white; font-size: 1.3em; font-weight: bold; padding: 15px 20px; border-radius: 8px; margin: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">Balcão HTML</div>
         </div>
         <!-- Waiters Section -->
         <section id="waiters" class="content-section">
@@ -4476,6 +4476,70 @@
         function openMerchantStaffModule(page) {
             const url = buildMerchantModuleUrl(page);
             if (url) window.open(url, '_blank');
+        }
+
+        async function manageStaffAccess(area) {
+            const areas = { kitchen: {label:'Cozinha',page:'cozinha.html'}, counter:{label:'Balcão',page:'balcao.html'} };
+            const selected = areas[area];
+            if (!selected) return;
+            try {
+                const sessionResponse = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
+                if (!sessionResponse.ok) throw new Error('Sessão administrativa expirada. Entre novamente no painel.');
+                const session = await sessionResponse.json();
+                const storeId = String(session.merchant?.storeId || '').trim();
+                if (!storeId) throw new Error('Não foi possível identificar a loja autenticada.');
+                window.merchantSession = session.merchant;
+                window.merchantStoreIdAuthenticated = storeId;
+                const accessUrl = new URL('/' + selected.page, window.location.origin);
+                accessUrl.searchParams.set('loja', storeId);
+
+                let panel = document.getElementById('staffSharePanel');
+                if (!panel) {
+                    panel = document.createElement('div');
+                    panel.id = 'staffSharePanel';
+                    panel.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="staffShareTitle" style="width:min(540px,100%);box-sizing:border-box;background:#fff;border-radius:14px;padding:26px;box-shadow:0 12px 40px rgba(0,0,0,.25);font-family:Arial,sans-serif;color:#263238">
+                      <button type="button" id="staffShareClose" aria-label="Fechar" style="float:right;border:0;background:transparent;font-size:25px;cursor:pointer">×</button>
+                      <h2 id="staffShareTitle" style="margin-top:0">Acesso da equipe</h2>
+                      <p id="staffShareArea"></p><p>Este código serve somente para esta área e loja. Compartilhe o código e o link com a equipe.</p>
+                      <div style="margin:18px 0"><strong>Código atual gerado</strong><div id="staffShareCode" style="font-size:1.5rem;font-weight:bold;letter-spacing:.12em;margin:8px 0">Ainda não gerado nesta sessão</div><button type="button" id="staffCopyCode" class="btn btn-primary">Copiar código</button></div>
+                      <div style="margin:18px 0"><strong>Link da área</strong><div id="staffShareLink" style="overflow-wrap:anywhere;margin:8px 0"></div><button type="button" id="staffCopyLink" class="btn btn-primary">Copiar link</button> <button type="button" id="staffOpenLink" class="btn btn-success">Abrir área</button></div>
+                      <p id="staffShareNotice" role="status" style="min-height:1.5em;color:#4b5563"></p>
+                      <button type="button" id="staffGenerateCode" class="btn btn-warning" style="padding:12px 16px">Gerar código / Renovar código</button>
+                    </section>`;
+                    panel.style.cssText='position:fixed;inset:0;z-index:2147482000;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:18px;';
+                    document.body.appendChild(panel);
+                    panel.addEventListener('click', event => { if (event.target===panel || event.target.id==='staffShareClose') panel.remove(); });
+                }
+                panel.dataset.area = area;
+                panel.dataset.storeId = storeId;
+                panel.dataset.url = accessUrl.toString();
+                panel.querySelector('#staffShareTitle').textContent = `Acesso da ${selected.label}`;
+                panel.querySelector('#staffShareArea').textContent = `Área: ${selected.label} · Loja: ${storeId}`;
+                panel.querySelector('#staffShareLink').textContent = accessUrl.toString();
+                panel.querySelector('#staffShareCode').textContent = 'Ainda não gerado nesta sessão';
+                panel.querySelector('#staffShareNotice').textContent = 'O código não pode ser recuperado depois que este painel for fechado; gere e compartilhe-o agora.';
+                panel.querySelector('#staffCopyCode').onclick = () => copyStaffShareValue(panel.querySelector('#staffShareCode').textContent);
+                panel.querySelector('#staffCopyLink').onclick = () => copyStaffShareValue(panel.dataset.url);
+                panel.querySelector('#staffOpenLink').onclick = () => window.open(panel.dataset.url, '_blank', 'noopener');
+                panel.querySelector('#staffGenerateCode').onclick = async () => {
+                    if (!confirm('Gerar/renovar o código desta área? O código anterior deixará de funcionar imediatamente; será necessário compartilhar o novo com a equipe.')) return;
+                    const button=panel.querySelector('#staffGenerateCode'); button.disabled=true;
+                    try {
+                        const response=await fetch(`/api/merchant-auth/staff-codes/${encodeURIComponent(area)}/rotate`,{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
+                        const result=await response.json();
+                        if (!response.ok || !result.success) throw new Error(result.error || 'Não foi possível gerar o código.');
+                        panel.querySelector('#staffShareCode').textContent=result.code;
+                        panel.querySelector('#staffShareNotice').textContent='Código novo gerado. Copie e envie à equipe; o código antigo foi invalidado.';
+                    } catch(error) { panel.querySelector('#staffShareNotice').textContent=error.message; }
+                    finally { button.disabled=false; }
+                };
+            } catch(error) { alert(error.message || 'Não foi possível preparar o acesso da equipe.'); }
+        }
+
+        async function copyStaffShareValue(value) {
+            if (!value || value === 'Ainda não gerado nesta sessão') return alert('Gere um código primeiro.');
+            try { await navigator.clipboard.writeText(value); alert('Copiado.'); }
+            catch (_) { window.prompt('Copie o conteúdo:', value); }
         }
 
         function buildMerchantModuleUrl(page) {
