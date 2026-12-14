@@ -596,12 +596,13 @@
 // Função showSection movida para o início do script para garantir disponibilidade
         
         // Customization functions using the centralized system
-        const MERCHANT_API_BASE = 'https://vianabar-delivery.onrender.com';
+        const MERCHANT_API_BASE = '';
+        const MERCHANT_ASSET_BASE = 'https://vianabar-delivery.onrender.com';
         function merchantSettingsApiUrl() { return MERCHANT_API_BASE + '/api/merchant-settings/' + encodeURIComponent(getMerchantStoreId()); }
         function merchantAssetUrl(value) {
             const path = String(value || '').trim();
             if (!path) return '';
-            const absolute = /^https?:\/\//i.test(path) ? path : MERCHANT_API_BASE + (path.startsWith('/') ? path : '/' + path);
+            const absolute = /^https?:\/\//i.test(path) ? path : (path.startsWith('/api/') ? path : MERCHANT_ASSET_BASE + (path.startsWith('/') ? path : '/' + path));
             return absolute + (absolute.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(Date.now());
         }
 
@@ -872,7 +873,7 @@
             console.log('[DEBUG] Iniciando carregamento da página');
             let session;
             try {
-                const authResponse = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
+                const authResponse = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
                 if (!authResponse.ok) throw new Error('Sessão ausente');
                 session = (await authResponse.json()).merchant;
                 window.merchantSession = session;

@@ -854,7 +854,7 @@
         // DOM Ready
         document.addEventListener('DOMContentLoaded', async function() {
             try {
-                const auth = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
+                const auth = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
                 if (!auth.ok) throw new Error('Sessão ausente');
                 const session = await auth.json();
                 window.merchantSession = session.merchant || null;

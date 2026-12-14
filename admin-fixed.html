@@ -1525,7 +1525,7 @@
         // Check if user is authenticated
         async function checkAuthentication() {
             try {
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/session', { credentials:'include', cache:'no-store' });
+                const response = await fetch('/api/merchant-auth/session', { credentials:'include', cache:'no-store' });
                 if (!response.ok) throw new Error('Sessão ausente');
                 const result = await response.json();
                 window.merchantSession = result.merchant;
@@ -1553,7 +1553,7 @@
         // Logout
         async function logout() {
             if (confirm('Tem certeza que deseja sair?')) {
-                try { await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/logout', { method:'POST', credentials:'include' }); } catch (_) {}
+                try { await fetch('/api/merchant-auth/logout', { method:'POST', credentials:'include' }); } catch (_) {}
                 localStorage.removeItem('adminAccess');
                 window.location.href = 'login.html';
             }
@@ -1562,7 +1562,7 @@
         // Abrir QR Management com autenticação
         async function openQrManagementWithAuth() {
             try {
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
+                const response = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
                 if (!response.ok) throw new Error('Sessão expirada');
                 window.open('qr-management.html', '_blank');
             } catch (_) {
@@ -4182,7 +4182,7 @@
         }
 
         function merchantSettingsApi() {
-            const base = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `http://${location.hostname}:3002` : (location.hostname === 'vianabar-delivery.onrender.com' ? '' : 'https://vianabar-delivery.onrender.com');
+            const base = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `http://${location.hostname}:3002` : '';
             return base + '/api/merchant-settings/' + encodeURIComponent(merchantStoreId());
         }
 

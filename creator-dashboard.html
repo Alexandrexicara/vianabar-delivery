@@ -1435,7 +1435,7 @@
         async function loadData() {
             try {
                 const creatorToken = sessionStorage.getItem('creatorSessionToken');
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/creator/directory', {
+                const response = await fetch('/api/creator/directory', {
                     headers: { 'Authorization': 'Bearer ' + (creatorToken || '') },
                     credentials: 'include',
                     cache: 'no-store'
@@ -2393,7 +2393,7 @@
             try {
                 const creatorToken = sessionStorage.getItem('creatorSessionToken');
                 if (!creatorToken) throw new Error('Token de sessão não encontrado.');
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/creator/session', {
+                const response = await fetch('/api/creator/session', {
                     method: 'GET',
                     headers: { 'Authorization': 'Bearer ' + creatorToken },
                     credentials: 'include',

@@ -1,6 +1,6 @@
 (() => {
   if (document.getElementById('dd-support-root')) return;
-  const API = 'https://vianabar-delivery.onrender.com/api/support-bot';
+  const API = '/api/support-bot';
   const css = document.createElement('style');
   css.textContent = `
   #dd-support-root{position:fixed;right:12px;bottom:12px;z-index:2147483000;font-family:Inter,Arial,sans-serif;color:#20303c}

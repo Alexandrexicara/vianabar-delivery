@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-title" content="Delivery Day">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-    <link rel="icon" type="image/png" href="https://vianabar-delivery.onrender.com/api/platform-branding/assets/appIcon?v=20261114-3">
-    <link rel="apple-touch-icon" type="image/png" href="https://vianabar-delivery.onrender.com/api/platform-branding/assets/appIcon?v=20261114-3">
+    <link rel="icon" type="image/png" href="/api/platform-branding/assets/appIcon?v=20261114-3">
+    <link rel="apple-touch-icon" type="image/png" href="/api/platform-branding/assets/appIcon?v=20261114-3">
     <title>Cardápio Digital Universal- Marketplace</title>
     <style>
         * {
@@ -437,7 +437,7 @@
         const vitrineContainer = document.getElementById('storesList');
         if (!vitrineContainer) return;
         try {
-            const response = await fetch('https://vianabar-delivery.onrender.com/api/products/showcase', { cache: 'no-store' });
+            const response = await fetch('/api/products/showcase', { cache: 'no-store' });
             const result = await response.json();
             if (!response.ok || result.success === false) throw new Error(result.error || 'Falha ao carregar vitrine');
             window.vitrineProducts = (Array.isArray(result.products) ? result.products : []).slice(0, 8);

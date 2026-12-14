@@ -1244,7 +1244,20 @@ Sistema completo de pedidos para restaurantes
                         <label for="mpWebhookSecret">Chave secreta dos Webhooks *</label>
                         <input type="password" id="mpWebhookSecret" required autocomplete="new-password" spellcheck="false" placeholder="Chave secreta da aplicação">
                     </div>
-                    <p style="font-size:.9rem;line-height:1.5;color:#526273;">No <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" rel="noopener noreferrer">Mercado Pago Developers</a>, abra sua aplicação, configure Webhooks para pagamentos com a URL <strong>https://vianabar-delivery.onrender.com/mercadopago/webhook</strong> e copie a chave secreta gerada.</p>
+                    <details style="font-size:.9rem;line-height:1.55;color:#526273;margin:12px 0;padding:12px;border:1px solid #dce5ee;border-radius:8px;background:#f8fafc;">
+                        <summary style="cursor:pointer;font-weight:700;color:#243447;">Instruções completas: obter credenciais de produção e configurar o Webhook</summary>
+                        <ol style="padding-left:22px;">
+                            <li>Entre em <a href="https://www.mercadopago.com.br/developers/panel/app" target="_blank" rel="noopener noreferrer">Mercado Pago Developers — Suas integrações</a> com a conta Mercado Pago que receberá os pagamentos. Se já tiver uma aplicação, selecione-a; não crie outra sem necessidade. Se ainda não tiver, crie uma aplicação de pagamentos online/Checkout Pro.</li>
+                            <li>Na aplicação, abra <strong>Credenciais</strong>, selecione <strong>Produção</strong> e, se solicitado, clique em <strong>Ativar ambiente de produção</strong>. Complete os dados pedidos. No campo de site do negócio, use o endereço público da loja/site, por exemplo <code>https://delivery-day.netlify.app/</code>. Esse campo não é a URL do Webhook.</li>
+                            <li>Com Produção selecionada, copie a <strong>Public Key</strong> e o <strong>Access Token</strong> de produção. Não use os de Teste. O prefixo <code>APP_USR</code> sozinho não identifica o ambiente: confirme sempre o seletor <strong>Produção</strong>.</li>
+                            <li>Na mesma aplicação, abra <strong>Webhooks → Configurar notificações</strong>, selecione o ambiente <strong>Produção</strong> e cadastre esta URL do backend: <code>https://vianabar-delivery.onrender.com/mercadopago/webhook</code>. Não use aqui a URL do Netlify.</li>
+                            <li>Em eventos, marque <strong>Pagamentos (legacy)</strong>, que é o evento recebido pelo checkout Pix atual. Não é necessário marcar <strong>Split - Autorização</strong>, <strong>Order (Mercado Pago)</strong>, <strong>Integração Point</strong> ou outros eventos para este checkout. Marcar eventos de Split não configura divisão de valores.</li>
+                            <li>Salve a configuração, revele e copie a <strong>assinatura secreta</strong> gerada pelo Webhook e preencha-a no campo acima. Use a assinatura da mesma aplicação e conta do Access Token.</li>
+                            <li>Confira os três campos antes de finalizar: Public Key de Produção, Access Token de Produção e assinatura secreta do Webhook. O sistema valida o token e guarda os dados associados a esta loja. Nunca envie esses segredos por mensagem.</li>
+                        </ol>
+                        <p><strong>Vídeo:</strong> <a href="https://www.youtube.com/watch?v=_C1DEc-1CEM" target="_blank" rel="noopener noreferrer">tutorial oficial Mercado Pago Developers sobre Webhooks</a> (em espanhol; explica URL/eventos e notificações). Para ativação de credenciais, consulte também a <a href="https://www.mercadopago.com.br/developers/pt/docs/your-integrations/credentials" target="_blank" rel="noopener noreferrer">documentação oficial de credenciais</a>.</p>
+                        <p><strong>Nota:</strong> o Webhook confirma o estado do pagamento; os eventos marcados não fazem, por si só, split para a plataforma ou pagamento ao motoboy. Essa divisão exige integração própria.</p>
+                    </details>
                 </div>
 
                 <div class="form-group">
@@ -1359,7 +1372,7 @@ Sistema completo de pedidos para restaurantes
             const button = document.querySelector('#purchaseFormElement button[onclick="processPurchase()"]');
             if (button) { button.disabled = true; button.textContent = 'Cadastrando...'; }
             try {
-                const response = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/register', {
+                const response = await fetch('/api/merchant-auth/register', {
                     method: 'POST',
                     credentials: 'include',
                     headers: { 'Content-Type': 'application/json' },
@@ -1453,7 +1466,6 @@ Sistema completo de pedidos para restaurantes
     </script>
 </body>
 </html>
-
 
 
 

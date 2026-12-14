@@ -115,7 +115,7 @@ class CustomizationManager {
 
             // A sessão autenticada é a fonte principal quando o módulo é aberto pelo painel.
             try {
-                const sessionResponse = await fetch('https://vianabar-delivery.onrender.com/api/merchant-auth/session', {
+                const sessionResponse = await fetch('/api/merchant-auth/session', {
                     credentials: 'include',
                     cache: 'no-store'
                 });
@@ -134,7 +134,7 @@ class CustomizationManager {
             }
 
             const response = await fetch(
-                'https://vianabar-delivery.onrender.com/api/merchant-settings/' + encodeURIComponent(storeId),
+                '/api/merchant-settings/' + encodeURIComponent(storeId),
                 { cache: 'no-store', credentials: 'include' }
             );
             const result = await response.json();
@@ -143,12 +143,11 @@ class CustomizationManager {
             const settings = result.settings || {};
             if (!Object.keys(settings).length) return null;
 
-            // URLs de imagens salvas pelo backend precisam apontar sempre para o Render,
-            // mesmo quando a tela é aberta pelo Netlify ou por outro domínio.
-            const apiBase = 'https://vianabar-delivery.onrender.com';
+            // URLs /api passam pelo proxy Netlify; caminhos legados fora de /api continuam no Render.
+            const assetBase = 'https://vianabar-delivery.onrender.com';
             ['logo', 'background'].forEach(key => {
                 if (typeof settings[key] === 'string' && settings[key].startsWith('/')) {
-                    settings[key] = apiBase + settings[key];
+                    settings[key] = settings[key].startsWith('/api/') ? settings[key] : assetBase + settings[key];
                 }
             });
             localStorage.setItem('establishmentCustomizations', JSON.stringify(settings));
@@ -432,7 +431,8 @@ class CustomizationManager {
         formData.append('image', file);
 
         try {
-            const apiBase = 'https://vianabar-delivery.onrender.com';
+            const apiBase = '';
+            const assetBase = 'https://vianabar-delivery.onrender.com';
             const params = new URLSearchParams(window.location.search);
             const localData = JSON.parse(localStorage.getItem('establishmentData') || '{}');
             let storeId = String(params.get('loja') || params.get('storeId') || localData.storeId || localData.uniqueId || '').trim();
@@ -452,7 +452,7 @@ class CustomizationManager {
             const data = await response.json();
             if (!response.ok || !data.success) throw new Error(data.error || 'Erro no envio da imagem.');
 
-            const imageUrl = data.imageUrl.startsWith('http') ? data.imageUrl : apiBase + data.imageUrl;
+            const imageUrl = data.imageUrl.startsWith('http') ? data.imageUrl : (data.imageUrl.startsWith('/api/') ? data.imageUrl : assetBase + data.imageUrl);
             const customizations = this.loadCustomizations();
             customizations[type] = imageUrl;
             this.saveCustomizations(customizations);
