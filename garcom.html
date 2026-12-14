@@ -658,8 +658,38 @@
 
 <script src="/delivery-day-ui.js" defer></script>
     <script src="/creator-access.js"></script>
+    <style>
+        #waiterAuthScreen{position:fixed;inset:0;z-index:2147483000;display:none;overflow:auto;background:#f5f5f5;padding:24px;box-sizing:border-box}
+        #waiterAuthCard{width:min(460px,100%);margin:6vh auto;background:#fff;padding:28px;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.15)}
+        #waiterAuthCard h1{margin-top:0;color:#e67e22} #waiterAuthCard .form-group{margin:14px 0}
+        #waiterAuthCard input{width:100%;padding:12px;box-sizing:border-box}
+        #waiterAuthError{color:#b42318;min-height:1.3em} #waiterAuthRegister{display:none}
+        .waiter-auth-switch{margin-top:18px;text-align:center}
+    </style>
 </head>
 <body>
+    <div id="waiterAuthScreen" role="dialog" aria-modal="true" aria-labelledby="waiterAuthTitle">
+      <div id="waiterAuthCard">
+        <h1 id="waiterAuthTitle">Acesso do garçom</h1>
+        <p id="waiterAuthStoreMessage">Entre com seu e-mail e senha.</p>
+        <form id="waiterAuthLogin">
+          <div class="form-group"><label for="waiterLoginEmail">E-mail</label><input id="waiterLoginEmail" type="email" autocomplete="username" required></div>
+          <div class="form-group"><label for="waiterLoginPassword">Senha</label><input id="waiterLoginPassword" type="password" autocomplete="current-password" required></div>
+          <button class="btn btn-primary" type="submit">Entrar</button>
+          <p class="waiter-auth-switch" id="waiterRegisterOption" style="display:none">Recebeu um convite? <button class="btn" type="button" onclick="showWaiterRegister()">Fazer cadastro</button></p>
+        </form>
+        <form id="waiterAuthRegister">
+          <div class="form-group"><label for="waiterFullName">Nome completo</label><input id="waiterFullName" autocomplete="name" required maxlength="160"></div>
+          <div class="form-group"><label for="waiterPhone">Telefone</label><input id="waiterPhone" type="tel" autocomplete="tel" required maxlength="40"></div>
+          <div class="form-group"><label for="waiterRegisterEmail">E-mail</label><input id="waiterRegisterEmail" type="email" autocomplete="email" required maxlength="254"></div>
+          <div class="form-group"><label for="waiterRegisterPassword">Senha (mínimo 8 caracteres)</label><input id="waiterRegisterPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div class="form-group"><label for="waiterConfirmPassword">Confirmar senha</label><input id="waiterConfirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+          <button class="btn btn-success" type="submit">Criar conta</button>
+          <p class="waiter-auth-switch"><button class="btn" type="button" onclick="showWaiterLogin()">Voltar para entrar</button></p>
+        </form>
+        <p id="waiterAuthError" role="alert"></p>
+      </div>
+    </div>
 
     <!-- Header Banner Space -->
     <div class="header-banner">
@@ -686,7 +716,6 @@
         <div class="tabs">
             <div class="tab active" onclick="showTab('dashboard')">Dashboard</div>
             <div class="tab" onclick="showTab('orders')">Pedidos</div>
-            <div class="tab" onclick="showTab('registration')">Cadastro</div>
             <div class="tab" onclick="showTab('tables')">Minhas Mesas</div>
         </div>
 
@@ -769,27 +798,7 @@
         </section>
 
         <section id="registration" class="content-section">
-            <h2>Cadastro de Garçom</h2>
-            <p>Registre seu código de cadastro e informações pessoais</p>
-            
-            <form id="waiterRegistrationForm">
-                <div class="form-group">
-                    <label for="waiterCode">Código de Cadastro:</label>
-                    <input type="text" id="waiterCode" required placeholder="Digite seu código de cadastro">
-                </div>
-                
-                <div class="form-group">
-                    <label for="waiterFullName">Nome Completo:</label>
-                    <input type="text" id="waiterFullName" required placeholder="Seu nome completo">
-                </div>
-                
-                <div class="form-group">
-                    <label for="waiterPhone">Telefone:</label>
-                    <input type="tel" id="waiterPhone" required placeholder="(00) 00000-0000">
-                </div>
-                
-                <button type="submit" class="btn btn-success">Registrar</button>
-            </form>
+            <h2>Cadastro de Garçom</h2><p>O cadastro é feito pelo link de convite enviado pelo administrador da loja.</p>
         </section>
 
         <section id="tables" class="content-section">
@@ -851,89 +860,107 @@
     </div>
 
     <script>
-        // DOM Ready
-        document.addEventListener('DOMContentLoaded', async function() {
-            try {
-                const auth = await fetch('/api/merchant-auth/session', {credentials:'include',cache:'no-store'});
-                if (!auth.ok) throw new Error('Sessão ausente');
-                const session = await auth.json();
-                window.merchantSession = session.merchant || null;
-            } catch (_) {
-                location.replace('https://delivery-day.netlify.app/login.html');
-                return;
-            }
-            // Check authentication
-            checkAuthentication();
+        let activeWaiter=null;
+        let waiterInviteToken='';
+        let waiterStoreId=new URLSearchParams(location.search).get('loja')||'';
 
-            // Initialize WebSocket connection
-            initWebSocket();
-            
-            // Load waiter name
-            loadWaiterName();
-            
-            // Initialize table assignment system
-            initTableAssignment();
-            
-            // Handle form submission
-            document.getElementById('waiterRegistrationForm').addEventListener('submit', function(e) {
-                e.preventDefault();
-                registerWaiter();
-            });
+        document.addEventListener('DOMContentLoaded', async function() {
+            document.getElementById('waiterAuthLogin').addEventListener('submit',loginWaiter);
+            document.getElementById('waiterAuthRegister').addEventListener('submit',registerWaiter);
+            document.getElementById('waiterAuthScreen').style.display='block';
+            try {
+                const merchantResponse=await fetch('/api/merchant-auth/session',{credentials:'include',cache:'no-store'});
+                if(merchantResponse.ok) {
+                    const result=await merchantResponse.json();
+                    window.merchantSession=result.merchant||null;
+                    waiterStoreId=window.merchantSession?.storeId||waiterStoreId;
+                    if(!waiterStoreId) throw new Error('Não foi possível identificar a loja.');
+                    activeWaiter={id:'admin',storeId:waiterStoreId,fullName:'Administrador'};
+                    enterWaiterDashboard();
+                    return;
+                }
+            } catch(_) {}
+
+            try {
+                const query=waiterStoreId?'?storeId='+encodeURIComponent(waiterStoreId):'';
+                const response=await fetch('/api/merchant-auth/waiter-session'+query,{credentials:'include',cache:'no-store'});
+                if(response.ok) {
+                    const result=await response.json();
+                    activeWaiter=result.waiter;
+                    waiterStoreId=activeWaiter.storeId;
+                    enterWaiterDashboard();
+                    return;
+                }
+            } catch(_) {}
+
+            waiterInviteToken=new URLSearchParams(location.search).get('convite')||new URLSearchParams(location.search).get('invite')||'';
+            const registerOption=document.getElementById('waiterRegisterOption');
+            if(waiterInviteToken) {
+                try {
+                    const inviteResponse=await fetch('/api/merchant-auth/waiter-invites/'+encodeURIComponent(waiterInviteToken),{cache:'no-store'});
+                    const invite=await inviteResponse.json();
+                    if(!inviteResponse.ok||!invite.success) throw new Error(invite.error||'Convite inválido ou expirado.');
+                    if(waiterStoreId&&waiterStoreId!==invite.storeId) throw new Error('O link de convite não corresponde à loja informada.');
+                    waiterStoreId=invite.storeId;
+                    document.getElementById('waiterAuthStoreMessage').textContent='Cadastro seguro para a loja '+waiterStoreId+'.';
+                    registerOption.style.display='block';
+                    showWaiterRegister();
+                } catch(error) {
+                    document.getElementById('waiterAuthError').textContent=error.message;
+                    showWaiterLogin();
+                }
+            } else {
+                document.getElementById('waiterAuthStoreMessage').textContent=waiterStoreId?'Entre com seu e-mail e senha da loja '+waiterStoreId+'.':'Abra o link da sua loja para acessar com e-mail e senha.';
+                showWaiterLogin();
+            }
         });
 
-        // Check if user is authenticated
-        function checkAuthentication() {
-            // O comerciante autenticado no painel já tem acesso à área do garçom.
-            // Não exigir novo código/senha nem cadastro local para a sessão administrativa.
-            if (window.merchantSession?.storeId) {
-                showTab('dashboard');
-                return;
-            }
-            const waiterAccess = localStorage.getItem('waiterAccess');
-            const waiterData = localStorage.getItem('waiterData');
-            if (!waiterAccess || !waiterData) showTab('registration');
-            else showTab('dashboard');
+        function showWaiterLogin() {
+            document.getElementById('waiterAuthLogin').style.display='block';
+            document.getElementById('waiterAuthRegister').style.display='none';
+            document.getElementById('waiterAuthTitle').textContent='Entrar como garçom';
         }
-
-        // Load waiter name
-        function loadWaiterName() {
-            const waiterData = JSON.parse(localStorage.getItem('waiterData') || '{}');
-            const waiterName = waiterData.fullName || 'Garçom';
-            document.getElementById('waiterName').textContent = waiterName;
+        function showWaiterRegister() {
+            if(!waiterInviteToken) return;
+            document.getElementById('waiterAuthLogin').style.display='none';
+            document.getElementById('waiterAuthRegister').style.display='block';
+            document.getElementById('waiterAuthTitle').textContent='Criar conta de garçom';
+            document.getElementById('waiterAuthError').textContent='';
         }
-
-        // Register waiter
-        function registerWaiter() {
-            const code = document.getElementById('waiterCode').value;
-            const fullName = document.getElementById('waiterFullName').value;
-            const phone = document.getElementById('waiterPhone').value;
-            
-            if (!code || !fullName || !phone) {
-                alert('Por favor, preencha todos os campos.');
-                return;
-            }
-            
-            // In a real implementation, you would validate the code with the server
-            // For now, we'll just accept any code
-            
-            // Generate unique ID for waiter
-            const waiterId = 'waiter_' + Date.now();
-            const waiterData = {
-                id: waiterId,
-                code: code,
-                fullName: fullName,
-                phone: phone,
-                registeredAt: new Date().toISOString()
-            };
-            
-            // Save waiter data with unique ID
-            localStorage.setItem('waiterData_' + waiterId, JSON.stringify(waiterData));
-            localStorage.setItem('waiterAccess', 'true');
-            localStorage.setItem('currentWaiterId', waiterId);
-            localStorage.setItem('waiterData', JSON.stringify(waiterData));            
-            alert('Cadastro realizado com sucesso!');
-            loadWaiterName();
+        function enterWaiterDashboard() {
+            document.getElementById('waiterAuthScreen').style.display='none';
+            document.getElementById('waiterName').textContent=activeWaiter.fullName||'Garçom';
+            localStorage.setItem('currentWaiterId',String(activeWaiter.id));
+            initTableAssignment();
+            initWebSocket();
             showTab('dashboard');
+        }
+        async function loginWaiter(event) {
+            event.preventDefault();
+            const error=document.getElementById('waiterAuthError');
+            error.textContent='';
+            if(!waiterStoreId) { error.textContent='Use o link da loja para entrar.';return; }
+            try {
+                const response=await fetch('/api/merchant-auth/waiter-login',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeId:waiterStoreId,email:document.getElementById('waiterLoginEmail').value,password:document.getElementById('waiterLoginPassword').value})});
+                const result=await response.json();
+                if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível entrar.');
+                activeWaiter=result.waiter;
+                enterWaiterDashboard();
+            } catch(err) { error.textContent=err.message; }
+        }
+        async function registerWaiter(event) {
+            event.preventDefault();
+            const error=document.getElementById('waiterAuthError');
+            error.textContent='';
+            const password=document.getElementById('waiterRegisterPassword').value;
+            if(password!==document.getElementById('waiterConfirmPassword').value) { error.textContent='As senhas não conferem.';return; }
+            try {
+                const response=await fetch('/api/merchant-auth/waiter-register',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({inviteToken:waiterInviteToken,fullName:document.getElementById('waiterFullName').value,phone:document.getElementById('waiterPhone').value,email:document.getElementById('waiterRegisterEmail').value,password})});
+                const result=await response.json();
+                if(!response.ok||!result.success) throw new Error(result.error||'Não foi possível concluir o cadastro.');
+                activeWaiter=result.waiter;
+                enterWaiterDashboard();
+            } catch(err) { error.textContent=err.message; }
         }
         
         // Atribuição simples por faixa numérica, sem limite artificial de 15 ou 1.000 mesas.
@@ -1037,13 +1064,19 @@
         }
 
         // Logout
-        function logout() {
-            if (confirm('Tem certeza que deseja sair?')) {
-                localStorage.removeItem('waiterAccess');
-                localStorage.removeItem('waiterData');
-                showTab('registration');
-                document.getElementById('waiterRegistrationForm').reset();
-            }
+        async function logout() {
+            if (!confirm('Tem certeza que deseja sair da sessão do garçom?')) return;
+            activeWaiter=null;
+            if(window.ws) { window.ws.close(1000,'Logout');window.ws=null; }
+            if(window.merchantSession) { location.href='/admin.html';return; }
+            try { await fetch('/api/merchant-auth/waiter-logout',{method:'POST',credentials:'include',cache:'no-store'}); } catch(_) {}
+            localStorage.removeItem('currentWaiterId');
+            document.getElementById('waiterAuthScreen').style.display='block';
+            document.getElementById('waiterAuthLogin').reset();
+            document.getElementById('waiterAuthRegister').reset();
+            document.getElementById('waiterLoginPassword').value='';
+            document.getElementById('waiterAuthError').textContent='Sessão encerrada. Entre novamente com seu e-mail e senha.';
+            showWaiterLogin();
         }
 
         // Show tab
@@ -1106,7 +1139,8 @@
         }
                 
         // Initialize WebSocket connection
-        function initWebSocket() {
+        async function initWebSocket() {
+            if(!activeWaiter) return;
             // Check if we're already connected
             if (window.ws && window.ws.readyState === WebSocket.OPEN) {
                 console.log('Já conectado ao servidor WebSocket');
@@ -1118,39 +1152,20 @@
                 window.ws.close();
             }
             
-            // Connect using dynamic URL
             const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-            const wsUrl = isLocal
-                ? `ws://${window.location.hostname}:3002`
-                : 'wss://vianabar-delivery.onrender.com';
-            
-            const ws = new WebSocket(wsUrl);
+            const ticketPath=window.merchantSession?'/waiter-admin-ws-ticket':'/waiter-ws-ticket';
+            try {
+                const ticketResponse=await fetch('/api/merchant-auth'+ticketPath,{method:'POST',credentials:'include',cache:'no-store'});
+                const ticketResult=await ticketResponse.json();
+                if(!ticketResponse.ok||!ticketResult.success) throw new Error(ticketResult.error||'Sessão expirada. Entre novamente.');
+                const wsUrl=new URL(isLocal?`ws://${window.location.hostname}:3002`:'wss://vianabar-delivery.onrender.com');
+                wsUrl.searchParams.set('waiterTicket',ticketResult.ticket);
+                const ws=new WebSocket(wsUrl.toString());
             
             ws.onopen = function() {
                 console.log('Conectado ao servidor WebSocket');
                 window.ws = ws;
-                
-                // Send waiter login message to identify this connection as waiter
-                if (window.ws && window.ws.readyState === WebSocket.OPEN) {
-                    window.ws.send(JSON.stringify({
-                        type: 'waiterLogin',
-                        storeId: (function(){const p=new URLSearchParams(location.search);let d={};try{d=JSON.parse(localStorage.getItem('establishmentData')||'{}')}catch(e){};const n=String(d.establishmentName||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');return p.get('loja')||d.uniqueId||n||'main'})()
-                    }));
-                }
-                
-                // Envia primeiro a faixa salva para o servidor e só depois solicita os pedidos.
-                if (window.ws && window.ws.readyState === WebSocket.OPEN) {
-                    if (assignedTableRange) {
-                        window.ws.send(JSON.stringify({
-                            type: 'tableAssignment',
-                            waiterId: localStorage.getItem('currentWaiterId') || 'default',
-                            tableStart: assignedTableRange.start,
-                            tableEnd: assignedTableRange.end,
-                            tables: []
-                        }));
-                    }
-                    window.ws.send(JSON.stringify({ type: 'getExistingOrders' }));
-                }
+                window.ws.send(JSON.stringify({type:'waiterLogin'}));
             };
             
             ws.onmessage = function(event) {
@@ -1158,6 +1173,13 @@
                 
                 if (data.type === 'waiterLoginSuccess') {
                     console.log('Waiter login successful');
+                    if(assignedTableRange) window.ws.send(JSON.stringify({type:'tableAssignment',tableStart:assignedTableRange.start,tableEnd:assignedTableRange.end}));
+                    window.ws.send(JSON.stringify({type:'getExistingOrders'}));
+                } else if(data.type==='authRequired') {
+                    document.getElementById('waiterAuthError').textContent=data.message||'Sua sessão expirou. Entre novamente.';
+                    document.getElementById('waiterAuthScreen').style.display='block';
+                    activeWaiter=null;
+                    window.ws?.close();
                 } else if (data.type === 'existingOrders') {
                     // Load existing orders
                     window.ordersData = data.orders || [];
@@ -1319,14 +1341,18 @@
             ws.onclose = function() {
                 console.log('Conexão WebSocket fechada');
                 // Try to reconnect after 5 seconds
-                setTimeout(initWebSocket, 5000);
+                if(activeWaiter) setTimeout(initWebSocket, 5000);
             };
             
             ws.onerror = function(error) {
                 console.error('Erro na conexão WebSocket:', error);
                 // Try to reconnect after 5 seconds
-                setTimeout(initWebSocket, 5000);
+                if(activeWaiter) setTimeout(initWebSocket, 5000);
             };
+            } catch(error) {
+                document.getElementById('waiterAuthError').textContent=error.message||'Não foi possível conectar. Entre novamente.';
+                document.getElementById('waiterAuthScreen').style.display='block';
+            }
         }
         
         // Update order status in UI with persistence

@@ -295,6 +295,7 @@ wss.on('connection', async (ws, req) => {
   ws.merchantSession = merchantAuth.sessionFromCookieHeader(req.headers.cookie);
   const requestUrl = new URL(req.url || '/', 'http://localhost');
   ws.staffSession = merchantAuth.staffSessionFromWsTicket(requestUrl.searchParams.get('staffTicket'));
+  ws.waiterSession = merchantAuth.waiterWsSessionFromTicket(requestUrl.searchParams.get('waiterTicket'));
   const clientId = ++clientIdCounter;
   clients.set(clientId, ws);
   ws.clientId = clientId; // Attach clientId to the ws object for later reference
@@ -389,13 +390,25 @@ wss.on('connection', async (ws, req) => {
         ws.staffAuthInterval.unref?.();
         ws.send(JSON.stringify({ type: 'counterLoginSuccess' }));
       } else if (data.type === 'waiterLogin') {
-        if (!ws.merchantSession) { ws.send(JSON.stringify({type:'authRequired'})); ws.close(4401, 'Authentication required'); return; }
+        const waiterAccount=ws.waiterSession?.kind==='waiter' ? await merchantAuth.validateWaiterSession(ws.waiterSession) : null;
+        const adminWaiterAccess=ws.waiterSession?.kind==='merchant-waiter';
+        if (!waiterAccount && !adminWaiterAccess) { ws.send(JSON.stringify({type:'authRequired',message:'Entre com sua conta de garçom.'})); ws.close(4401, 'Waiter authentication required'); return; }
         ws.role = 'waiter';
-        ws.storeId = ws.merchantSession.storeId;
+        ws.storeId = waiterAccount?.storeId || ws.waiterSession.storeId;
+        ws.waiterId = waiterAccount?.id || null;
         ws.waiterTableRange = null;
+        if(waiterAccount) {
+          ws.waiterAuthInterval=setInterval(async()=>{
+            if(!(await merchantAuth.validateWaiterSession(ws.waiterSession))) {
+              ws.send(JSON.stringify({type:'authRequired',message:'A sessão do garçom foi encerrada. Entre novamente.'}));
+              ws.close(4401,'Waiter session revoked');
+            }
+          },10000);
+          ws.waiterAuthInterval.unref?.();
+        }
         ws.send(JSON.stringify({ type: 'waiterLoginSuccess' }));
       } else if (data.type === 'tableAssignment') {
-        if (ws.role !== 'waiter' || !ws.merchantSession) {
+        if (ws.role !== 'waiter' || !(ws.waiterSession?.kind==='waiter' || ws.waiterSession?.kind==='merchant-waiter')) {
           ws.send(JSON.stringify({type:'messageError',message:'Apenas um garçom autenticado pode configurar suas mesas.'}));
           return;
         }
@@ -459,10 +472,11 @@ wss.on('connection', async (ws, req) => {
         // Update order status
         console.log('[DEBUG] Servidor: Recebida solicitação de atualização de status', data);
         const order = orders.find(o => o.id === data.orderId);
-        const authorizedOperator = (ws.role === 'admin' && ws.merchantSession?.role === 'admin') || (ws.role === 'waiter' && Boolean(ws.merchantSession)) || (['kitchen','counter'].includes(ws.role) && ws.staffAccessGranted === true);
+        const authorizedOperator = (ws.role === 'admin' && ws.merchantSession?.role === 'admin') || (ws.role === 'waiter' && ['waiter','merchant-waiter'].includes(ws.waiterSession?.kind)) || (['kitchen','counter'].includes(ws.role) && ws.staffAccessGranted === true);
+        const waiterHasTableAccess = ws.role !== 'waiter' || waiterCanHandleTable(ws,order?.table);
         const correctSector = ws.role === 'kitchen' ? order?.items.some(item=>item.sector==='kitchen') : ws.role === 'counter' ? order?.items.some(item=>item.sector==='counter') : true;
         const payableForStaff = ['paid','completed'].includes(String(order?.paymentStatus || '').toLowerCase()) || (order?.orderType === 'table' && order?.tableAccount === true && order?.paymentStatus === 'awaiting_in_person');
-        if (authorizedOperator && correctSector && order && order.storeId === ws.storeId && (ws.role === 'admin' || payableForStaff)) {
+        if (authorizedOperator && waiterHasTableAccess && correctSector && order && order.storeId === ws.storeId && (ws.role === 'admin' || payableForStaff)) {
           if (order.storeId) cardapioDb.query('UPDATE cardapio_orders SET status=$2,updated_at=NOW() WHERE id=$1 AND store_id=$3', [String(order.id), String(data.status), order.storeId]).catch(error => console.error('[CARDAPIO] Falha ao persistir status:', error.message));
           console.log('[DEBUG] Servidor: Pedido encontrado, atualizando status de', order.status, 'para', data.status);
           order.status = data.status;
@@ -574,7 +588,7 @@ wss.on('connection', async (ws, req) => {
         console.log('[DEBUG] Servidor: Notificação de entrega recebida para pedido:', data.orderId);
         const readyOrder = orders.find(order => String(order.id) === String(data.orderId));
         const senderAllowed = (ws.role === 'admin' && ws.merchantSession?.role === 'admin') ||
-          (ws.role === 'waiter' && Boolean(ws.merchantSession)) ||
+          (ws.role === 'waiter' && ['waiter','merchant-waiter'].includes(ws.waiterSession?.kind) && waiterCanHandleTable(ws,readyOrder?.table)) ||
           (ws.role === 'kitchen' && ws.staffAccessGranted && readyOrder?.items.some(item=>item.sector==='kitchen')) ||
           (ws.role === 'counter' && ws.staffAccessGranted && readyOrder?.items.some(item=>item.sector==='counter'));
         if (!senderAllowed || !readyOrder || readyOrder.storeId !== ws.storeId) {
@@ -943,6 +957,7 @@ wss.on('connection', async (ws, req) => {
   ws.on('close', () => {
     console.log(`Client ${ws.clientId} disconnected`);
     if (ws.staffAuthInterval) clearInterval(ws.staffAuthInterval);
+    if (ws.waiterAuthInterval) clearInterval(ws.waiterAuthInterval);
     clients.delete(ws.clientId);
   });
 });

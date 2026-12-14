@@ -16,9 +16,11 @@ const pool = new Pool({
 });
 const COOKIE = 'merchant_session';
 const STAFF_COOKIE = 'staff_session';
+const WAITER_COOKIE = 'waiter_session';
 const SESSION_SECONDS = 8 *  60 * 60;
 const attempts = new Map();
 const staffAttempts = new Map();
+const waiterAttempts = new Map();
 let schemaPromise;
 
 function ensureSchema() {
@@ -45,6 +47,27 @@ function ensureSchema() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY(store_id,area)
     );
+    CREATE TABLE IF NOT EXISTS waiter_users (
+      id BIGSERIAL PRIMARY KEY,
+      store_id VARCHAR(120) NOT NULL,
+      email VARCHAR(254) NOT NULL,
+      full_name VARCHAR(160) NOT NULL,
+      phone VARCHAR(40) NOT NULL,
+      password_salt TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(store_id,email)
+    );
+    CREATE TABLE IF NOT EXISTS waiter_invites (
+      token_hash CHAR(64) PRIMARY KEY,
+      store_id VARCHAR(120) NOT NULL,
+      created_by VARCHAR(254),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS waiter_invites_store_expiry_idx ON waiter_invites(store_id,expires_at);
   `).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
@@ -116,6 +139,45 @@ async function validateStaffSession(session) {
     const result = await pool.query('SELECT version FROM merchant_staff_codes WHERE store_id=$1 AND area=$2',[session.storeId,session.area]);
     return result.rowCount > 0 && String(result.rows[0].version) === String(session.codeVersion);
   } catch (_) { return false; }
+}
+function waiterSessionFromCookieHeader(header) {
+  const payload=verifySignedToken(parseCookies(header)[WAITER_COOKIE]);
+  if(payload?.kind!=='waiter'||!payload.waiterId||!cleanStoreId(payload.storeId)) return null;
+  return payload;
+}
+function waiterWsSessionFromTicket(ticket) {
+  const payload=verifySignedToken(ticket);
+  if(payload?.kind==='waiter-ws'&&payload.waiterId&&cleanStoreId(payload.storeId)&&payload.sessionExp>=Math.floor(Date.now()/1000)) {
+    return {kind:'waiter',waiterId:String(payload.waiterId),storeId:payload.storeId,exp:payload.sessionExp};
+  }
+  if(payload?.kind==='waiter-admin-ws'&&cleanStoreId(payload.storeId)) {
+    return {kind:'merchant-waiter',role:'admin',storeId:payload.storeId,exp:payload.exp};
+  }
+  return null;
+}
+async function validateWaiterSession(session) {
+  if(!session||session.kind!=='waiter'||!session.waiterId||!cleanStoreId(session.storeId)||!session.exp||session.exp<Math.floor(Date.now()/1000)) return null;
+  try {
+    await ensureSchema();
+    const result=await pool.query('SELECT id,store_id,email,full_name,phone FROM waiter_users WHERE id=$1 AND store_id=$2 AND is_active=TRUE',[session.waiterId,session.storeId]);
+    const row=result.rows[0];
+    return row?{id:String(row.id),storeId:row.store_id,email:row.email,fullName:row.full_name,phone:row.phone}:null;
+  } catch (_) { return null; }
+}
+function clearWaiterCookie(res) {
+  res.clearCookie(WAITER_COOKIE,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/'});
+}
+function setWaiterCookie(res,user) {
+  const token=signedToken({kind:'waiter',waiterId:String(user.id),storeId:user.store_id,exp:Math.floor(Date.now()/1000)+SESSION_SECONDS});
+  res.cookie(WAITER_COOKIE,token,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/',maxAge:SESSION_SECONDS*1000});
+}
+function waiterRateLimited(req,res) {
+  const ip=String(req.ip||req.socket?.remoteAddress||'unknown');
+  const now=Date.now();
+  const entry=waiterAttempts.get(ip)||{count:0,until:now+15*60*1000};
+  if(entry.until<=now){entry.count=0;entry.until=now+15*60*1000;}
+  if(entry.count>=10){waiterAttempts.set(ip,entry);res.status(429).json({success:false,error:'Muitas tentativas. Aguarde 15 minutos.'});return true;}
+  entry.count++;waiterAttempts.set(ip,entry);return false;
 }
 function clearStaffCookie(res) {
   res.clearCookie(STAFF_COOKIE,{httpOnly:true,secure:process.env.NODE_ENV==='production'||Boolean(process.env.RENDER),sameSite:'none',path:'/'});
@@ -354,6 +416,157 @@ router.post('/staff-logout', (_req,res) => {
   return res.json({success:true});
 });
 
+router.post('/waiter-invites', requireMerchant, async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const storeId=cleanStoreId(req.merchant?.storeId);
+  if(!storeId) return res.status(400).json({success:false,error:'Não foi possível identificar a loja autenticada.'});
+  try {
+    await ensureSchema();
+    const token=crypto.randomBytes(32).toString('base64url');
+    const expiresAt=new Date(Date.now()+7*24*60*60*1000);
+    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query('INSERT INTO waiter_invites(token_hash,store_id,created_by,expires_at) VALUES($1,$2,$3,$4)',[tokenHash,storeId,String(req.merchant.email||'').slice(0,254),expiresAt]);
+    return res.json({success:true,token,storeId,expiresAt:expiresAt.toISOString()});
+  } catch(error) {
+    console.error('[WAITER-AUTH] invite:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível gerar o convite do garçom.'});
+  }
+});
+
+router.get('/waiter-invites/:token', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const token=String(req.params.token||'');
+  if(!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return res.status(404).json({success:false,error:'Convite inválido ou expirado. Se já possui conta, entre abaixo com e-mail e senha; se ainda não se cadastrou, peça um novo convite.'});
+  try {
+    await ensureSchema();
+    const hash=crypto.createHash('sha256').update(token).digest('hex');
+    const result=await pool.query('SELECT store_id,expires_at FROM waiter_invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW()',[hash]);
+    const invite=result.rows[0];
+    if(!invite) return res.status(410).json({success:false,error:'Este convite já foi usado ou expirou. Se já possui conta, entre abaixo com e-mail e senha; se ainda não se cadastrou, peça um novo convite.'});
+    return res.json({success:true,storeId:invite.store_id,expiresAt:invite.expires_at});
+  } catch(error) {
+    console.error('[WAITER-AUTH] check invite:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível verificar o convite agora.'});
+  }
+});
+
+router.post('/waiter-register', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  if(waiterRateLimited(req,res)) return;
+  const token=String(req.body?.inviteToken||'');
+  const email=cleanEmail(req.body?.email);
+  const fullName=String(req.body?.fullName||'').trim();
+  const phone=String(req.body?.phone||'').trim();
+  const password=String(req.body?.password||'');
+  if(!/^[A-Za-z0-9_-]{40,60}$/.test(token)||!email||fullName.length<2||fullName.length>160||phone.length<8||phone.length>40||password.length<8||password.length>200) {
+    return res.status(400).json({success:false,error:'Informe nome, telefone, e-mail válido e senha com pelo menos 8 caracteres.'});
+  }
+  let client;
+  try {
+    await ensureSchema();
+    client=await pool.connect();
+    await client.query('BEGIN');
+    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+    const inviteResult=await client.query('SELECT store_id FROM waiter_invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW() FOR UPDATE',[tokenHash]);
+    const invite=inviteResult.rows[0];
+    if(!invite) {
+      await client.query('ROLLBACK');
+      return res.status(410).json({success:false,error:'Este convite já foi usado ou expirou. Se já possui conta, entre com e-mail e senha; caso contrário, peça um novo convite.'});
+    }
+    const salt=crypto.randomBytes(16);
+    const passwordHash=crypto.scryptSync(password,salt,64).toString('hex');
+    const result=await client.query(
+      'INSERT INTO waiter_users(store_id,email,full_name,phone,password_salt,password_hash) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,store_id,email,full_name,phone',
+      [invite.store_id,email,fullName,phone,salt.toString('hex'),passwordHash]
+    );
+    await client.query('UPDATE waiter_invites SET used_at=NOW() WHERE token_hash=$1',[tokenHash]);
+    await client.query('COMMIT');
+    const ip=String(req.ip||req.socket?.remoteAddress||'unknown');
+    waiterAttempts.delete(ip);
+    setWaiterCookie(res,result.rows[0]);
+    const user=result.rows[0];
+    return res.status(201).json({success:true,waiter:{id:String(user.id),storeId:user.store_id,email:user.email,fullName:user.full_name,phone:user.phone}});
+  } catch(error) {
+    if(client) await client.query('ROLLBACK').catch(()=>{});
+    if(error.code==='23505') return res.status(409).json({success:false,error:'Este e-mail já está cadastrado para esta loja. Entre com sua conta ou use outro e-mail.'});
+    console.error('[WAITER-AUTH] register:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível concluir o cadastro do garçom.'});
+  } finally { client?.release(); }
+});
+
+router.post('/waiter-login', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  if(waiterRateLimited(req,res)) return;
+  const storeId=cleanStoreId(req.body?.storeId);
+  const email=cleanEmail(req.body?.email);
+  const password=String(req.body?.password||'');
+  if(!storeId||!email||!password||password.length>200) return res.status(400).json({success:false,error:'Informe seu e-mail e senha pelo link da loja.'});
+  try {
+    await ensureSchema();
+    const result=await pool.query('SELECT id,store_id,email,full_name,phone,password_salt,password_hash FROM waiter_users WHERE store_id=$1 AND email=$2 AND is_active=TRUE LIMIT 1',[storeId,email]);
+    const user=result.rows[0];
+    const valid=user?verifyPassword(password,user.password_salt,user.password_hash):verifyPassword(password,'00'.repeat(16),'00'.repeat(64));
+    if(!valid) return res.status(401).json({success:false,error:'E-mail ou senha incorretos para esta loja.'});
+    waiterAttempts.delete(String(req.ip||req.socket?.remoteAddress||'unknown'));
+    setWaiterCookie(res,user);
+    return res.json({success:true,waiter:{id:String(user.id),storeId:user.store_id,email:user.email,fullName:user.full_name,phone:user.phone}});
+  } catch(error) {
+    console.error('[WAITER-AUTH] login:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível validar o acesso do garçom.'});
+  }
+});
+
+router.get('/waiter-session', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const session=waiterSessionFromCookieHeader(req.headers.cookie);
+  const hasRequestedStore=Object.prototype.hasOwnProperty.call(req.query,'storeId');
+  const requestedStore=cleanStoreId(req.query.storeId);
+  if(!session||(hasRequestedStore&&(!requestedStore||requestedStore!==session.storeId))) {
+    clearWaiterCookie(res);
+    return res.status(401).json({success:false,error:'Sessão do garçom ausente ou expirada.'});
+  }
+  const waiter=await validateWaiterSession(session);
+  if(!waiter) {
+    clearWaiterCookie(res);
+    return res.status(401).json({success:false,error:'Sessão do garçom ausente ou expirada.'});
+  }
+  return res.json({success:true,waiter,expiresAt:session.exp});
+});
+
+router.post('/waiter-ws-ticket', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const session=waiterSessionFromCookieHeader(req.headers.cookie);
+  const waiter=await validateWaiterSession(session);
+  if(!waiter) { clearWaiterCookie(res); return res.status(401).json({success:false,error:'Entre novamente na sua conta de garçom.'}); }
+  const ticket=signedToken({kind:'waiter-ws',waiterId:waiter.id,storeId:waiter.storeId,sessionExp:session.exp,exp:Math.floor(Date.now()/1000)+60});
+  return res.json({success:true,ticket});
+});
+
+router.post('/waiter-admin-ws-ticket', requireMerchant, (req,res) => {
+  res.set('Cache-Control','no-store');
+  const storeId=cleanStoreId(req.merchant?.storeId);
+  if(!storeId) return res.status(400).json({success:false,error:'Loja inválida na sessão administrativa.'});
+  const ticket=signedToken({kind:'waiter-admin-ws',storeId,exp:Math.floor(Date.now()/1000)+60});
+  return res.json({success:true,ticket});
+});
+
+router.get('/waiters', requireMerchant, async (req,res) => {
+  res.set('Cache-Control','no-store');
+  try {
+    await ensureSchema();
+    const result=await pool.query('SELECT id,email,full_name,phone,created_at FROM waiter_users WHERE store_id=$1 AND is_active=TRUE ORDER BY created_at DESC',[req.merchant.storeId]);
+    return res.json({success:true,waiters:result.rows.map(row=>({id:String(row.id),email:row.email,fullName:row.full_name,phone:row.phone,createdAt:row.created_at}))});
+  } catch(error) {
+    console.error('[WAITER-AUTH] list:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível carregar os garçons cadastrados.'});
+  }
+});
+
+router.post('/waiter-logout', (_req,res) => {
+  clearWaiterCookie(res);
+  return res.json({success:true});
+});
+
 router.get('/session', requireMerchant, (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, merchant: { email: req.merchant.email, storeId: req.merchant.storeId, role: req.merchant.role } });
@@ -363,4 +576,4 @@ router.post('/logout', (_req, res) => {
   res.json({ success: true });
 });
 
-module.exports = { router, requireMerchant, sessionFromCookieHeader, staffSessionFromCookieHeader, staffSessionFromWsTicket, validateStaffSession, pool, ensureSchema };
+module.exports = { router, requireMerchant, sessionFromCookieHeader, staffSessionFromCookieHeader, staffSessionFromWsTicket, validateStaffSession, waiterWsSessionFromTicket, validateWaiterSession, pool, ensureSchema };
