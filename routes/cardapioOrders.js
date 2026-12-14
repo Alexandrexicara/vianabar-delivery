@@ -55,6 +55,10 @@ router.post('/', async (req, res) => {
   const customerName = cleanText(customer.fullName || customer.name, 160);
   const customerPhone = cleanText(customer.phone || customer.telephone, 40);
   const orderType = ['table','totem','delivery','counter'].includes(String(req.body?.orderType || '').toLowerCase()) ? String(req.body.orderType).toLowerCase() : 'table';
+  const tableAccount = orderType === 'table' && req.body?.tableAccount === true;
+  if (req.body?.tableAccount === true && orderType !== 'table') {
+    return res.status(400).json({ success:false, error:'A opção de conta aberta só pode ser usada em pedidos de mesa.' });
+  }
   const tableNumber = cleanText(customer.tableNumber || req.body?.tableNumber || (orderType === 'delivery' ? 'Delivery' : ''), 40);
   const deliveryFeeCents = orderType === 'delivery' ? Math.max(0, Math.min(100000, Math.round(Number(req.body?.deliveryFeeCents) || 0))) : 0;
   const deliveryDetails = orderType === 'delivery' && req.body?.deliveryDetails && typeof req.body.deliveryDetails === 'object' ? req.body.deliveryDetails : null;
@@ -111,7 +115,9 @@ router.post('/', async (req, res) => {
     });
     const subtotalCents = items.reduce((sum, item) => sum + item.totalCents, 0);
     const feeResult = await client.query("SELECT fee_cents FROM platform_order_fee_settings WHERE setting_id='default'");
-    const platformFeeCents = feeResult.rowCount ? Math.max(0, Number(feeResult.rows[0].fee_cents) || 0) : 0;
+    const configuredPlatformFeeCents = feeResult.rowCount ? Math.max(0, Number(feeResult.rows[0].fee_cents) || 0) : 0;
+    // Em mesa, cada envio é apenas uma comanda. A taxa entra uma única vez no fechamento agregado.
+    const platformFeeCents = tableAccount ? 0 : configuredPlatformFeeCents;
     const totalCents = subtotalCents + deliveryFeeCents + platformFeeCents;
     if (totalCents <= 0) return res.status(400).json({ success: false, error: 'O total do pedido precisa ser maior que zero.' });
     orderId = crypto.randomUUID();
@@ -125,7 +131,7 @@ router.post('/', async (req, res) => {
       subtotal: subtotalCents / 100, deliveryFee: deliveryFeeCents / 100, platformFee: platformFeeCents / 100, total: totalCents / 100,
       financial: { systemFee: platformFeeCents / 100, customerAmount: (subtotalCents + deliveryFeeCents) / 100 },
       deliveryDetails, table: orderType === 'totem' ? 'Totem' : orderType === 'counter' ? 'Balcão' : orderType === 'delivery' ? 'Delivery' : 'Mesa ' + tableNumber,
-      orderType, status: 'pending', paymentStatus,
+      orderType, tableAccount, status: 'pending', paymentStatus,
       paymentMethod, timestamp: new Date().toISOString()
     };
 
@@ -160,11 +166,14 @@ router.post('/', async (req, res) => {
     }
 
     await client.query('BEGIN');
+    if (tableAccount) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [storeId, tableNumber]);
+    }
     await client.query(
       `INSERT INTO cardapio_orders
        (id,store_id,customer_name,customer_phone,table_number,observations,subtotal_cents,total_cents,status,payment_method,payment_status,provider,order_type,delivery_fee_cents,platform_fee_cents,delivery_data)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11,$12,$13,$14,$15::jsonb)`,
-      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,isOnlinePayment ? selectedPaymentProvider : null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(deliveryDetails || {})]
+      [orderId,storeId,customerName,customerPhone,tableNumber,order.observations,subtotalCents,totalCents,paymentMethod,paymentStatus,isOnlinePayment ? selectedPaymentProvider : null,orderType,deliveryFeeCents,platformFeeCents,JSON.stringify(tableAccount ? {tableAccount:true} : deliveryDetails || {})]
     );
     for (const item of items) {
       await client.query(
@@ -252,8 +261,88 @@ router.post('/', async (req, res) => {
     }
   }
 
-  orderEvents.emit('order.created', { order, notifyKitchen: false });
+  orderEvents.emit('order.created', { order, notifyKitchen: tableAccount });
   return res.status(201).json({ success: true, order, payment });
+});
+
+// Retorna a conta aberta da mesa, com a taxa configurada somada apenas uma vez.
+router.get('/table-bill', requireMerchant, async (req, res) => {
+  const tableNumber = cleanText(req.query?.tableNumber, 40);
+  if (!tableNumber) return res.status(400).json({success:false,error:'Informe a mesa.'});
+  try {
+    const [ordersResult, feeResult] = await Promise.all([
+      pool.query(
+        `SELECT id,subtotal_cents FROM cardapio_orders
+         WHERE store_id=$1 AND order_type='table' AND table_number=$2
+           AND delivery_data->>'tableAccount'='true' AND payment_status='awaiting_in_person'
+         ORDER BY created_at,id`,
+        [req.merchant.storeId, tableNumber]
+      ),
+      pool.query("SELECT fee_cents FROM platform_order_fee_settings WHERE setting_id='default'")
+    ]);
+    const subtotalCents = ordersResult.rows.reduce((sum,row)=>sum+Number(row.subtotal_cents||0),0);
+    const platformFeeCents = ordersResult.rowCount ? Math.max(0,Number(feeResult.rows[0]?.fee_cents)||0) : 0;
+    res.set('Cache-Control','no-store');
+    return res.json({success:true,account:{tableNumber,orderCount:ordersResult.rowCount,orderIds:ordersResult.rows.map(row=>row.id),subtotal:subtotalCents/100,platformFee:platformFeeCents/100,total:(subtotalCents+platformFeeCents)/100}});
+  } catch (error) {
+    console.error('[CARDAPIO-ORDERS] Prévia da conta da mesa:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível calcular a conta da mesa.'});
+  }
+});
+
+// Confirma o pagamento presencial da conta inteira; associa a taxa só à primeira comanda.
+router.post('/close-table', requireMerchant, async (req, res) => {
+  const tableNumber = cleanText(req.body?.tableNumber,40);
+  const paymentMethod = String(req.body?.paymentMethod||'').toLowerCase();
+  const expectedTotalCents = Number(req.body?.expectedTotalCents);
+  if (!tableNumber || !['cash','card'].includes(paymentMethod) || !Number.isInteger(expectedTotalCents) || expectedTotalCents < 0) {
+    return res.status(400).json({success:false,error:'Informe a mesa e confirme pagamento em dinheiro ou cartão.'});
+  }
+  const storeId = req.merchant.storeId;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',[storeId,tableNumber]);
+    const open = await client.query(
+      `SELECT id,subtotal_cents FROM cardapio_orders
+       WHERE store_id=$1 AND order_type='table' AND table_number=$2
+         AND delivery_data->>'tableAccount'='true' AND payment_status='awaiting_in_person'
+       ORDER BY created_at,id FOR UPDATE`,
+      [storeId,tableNumber]
+    );
+    if (!open.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({success:false,error:'Não há comandas abertas para esta mesa.'});
+    }
+    const feeResult = await client.query("SELECT fee_cents FROM platform_order_fee_settings WHERE setting_id='default'");
+    const platformFeeCents = Math.max(0,Number(feeResult.rows[0]?.fee_cents)||0);
+    const subtotalCents = open.rows.reduce((sum,row)=>sum+Number(row.subtotal_cents||0),0);
+    if (subtotalCents + platformFeeCents !== expectedTotalCents) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({success:false,error:'A conta mudou desde a prévia. Atualize o total e confirme novamente.'});
+    }
+    const firstOrderId = open.rows[0].id;
+    const ids = open.rows.map(row=>row.id);
+    const updated = await client.query(
+      `UPDATE cardapio_orders o
+       SET payment_status='paid',payment_method=$3,
+           platform_fee_cents=CASE WHEN o.id=$4 THEN $5 ELSE 0 END,
+           total_cents=o.subtotal_cents+CASE WHEN o.id=$4 THEN $5 ELSE 0 END,
+           updated_at=NOW()
+       WHERE o.id=ANY($1::varchar[]) AND o.store_id=$2
+       RETURNING o.id,o.subtotal_cents,o.total_cents,o.platform_fee_cents`,
+      [ids,storeId,paymentMethod,firstOrderId,platformFeeCents]
+    );
+    await client.query('COMMIT');
+    orderEvents.emit('order.tableAccountSettled',{storeId,tableNumber,paymentMethod,orders:updated.rows});
+    return res.json({success:true,account:{tableNumber,orderCount:updated.rowCount,orderIds:ids,subtotal:subtotalCents/100,platformFee:platformFeeCents/100,total:(subtotalCents+platformFeeCents)/100,paymentMethod}});
+  } catch (error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('[CARDAPIO-ORDERS] Fechamento da conta da mesa:',error.message);
+    return res.status(500).json({success:false,error:'Não foi possível fechar a conta da mesa.'});
+  } finally {
+    client.release();
+  }
 });
 
 router.post('/:orderId/confirm-in-person', requireMerchant, async (req, res) => {
@@ -267,6 +356,7 @@ router.post('/:orderId/confirm-in-person', requireMerchant, async (req, res) => 
        SET payment_status='paid', updated_at=NOW()
        WHERE id=$1 AND store_id=$2 AND payment_status='awaiting_in_person'
          AND payment_method IN ('cash','card')
+         AND COALESCE(delivery_data->>'tableAccount','false')<>'true'
        RETURNING id,store_id,order_type,customer_name,customer_phone,table_number,observations,
                  subtotal_cents,total_cents,delivery_fee_cents,platform_fee_cents,status,payment_method,payment_status,created_at`,
       [orderId, storeId]

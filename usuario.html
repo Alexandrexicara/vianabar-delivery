@@ -868,7 +868,7 @@
             <div class="tab active" onclick="showSection('registration')">Cadastro</div>
             <div class="tab" onclick="showSection('menu')">Cardápio</div>
             <div class="tab" onclick="showSection('cart')">Carrinho</div>
-            <div class="tab" onclick="showSection('payment')">Pagamento</div>
+            <div class="tab" onclick="requestPayment()">Fechar conta</div>
             <div class="tab" onclick="showSection('status')">Status</div>
             <div class="tab" onclick="showSection('orderHistory')">Meus Pedidos</div>
         </div>
@@ -907,7 +907,7 @@
         <section id="menu" class="content-section">
             <h2>Cardápio</h2>
             <div class="taxa-aviso" style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 10px; margin-bottom: 15px; text-align: center;">
-                <small><i class="fas fa-info-circle"></i> A taxa da plataforma é fixa por pedido e aparece separada no carrinho, antes da confirmação.</small>
+                <small><i class="fas fa-info-circle"></i> A taxa da plataforma é cobrada uma única vez por mesa, no fechamento da conta. Não aumenta por produto nem por nova comanda.</small>
             </div>
             <p>Escolha os itens que deseja pedir</p>
             
@@ -966,7 +966,7 @@
                 <input type="text" id="observations" placeholder="Alguma observação sobre seu pedido?">
             </div>
             
-            <button class="btn" onclick="sendOrder()">Continuar para pagamento</button>
+            <button class="btn" onclick="sendOrder()">Enviar pedido para cozinha/balcão</button>
         </section>
 
         <!-- Payment Section -->
@@ -1057,6 +1057,11 @@
                 <h3 id="statusTitle">Pedido Recebido</h3>
                 <p id="statusDescription">Seu pedido foi recebido e será preparado em breve</p>
                 <p>Número do pedido: <strong id="orderIdDisplay">#00-0000</strong></p>
+                <p><small>A taxa da plataforma será somada uma única vez à conta total da mesa, no fechamento.</small></p>
+                <div class="centered-margin-section" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+                    <button class="btn" onclick="showSection('menu')">Pedir mais itens</button>
+                    <button class="btn btn-cash" onclick="requestPayment()">Pedir a conta da mesa</button>
+                </div>
             </div>
             
             <div class="centered-margin-section">
@@ -1424,9 +1429,10 @@
                 console.log('[DEBUG] Item adicionado:', { name, quantity, price, category, sector });
             }
         });
-        // A taxa é fixa por pedido; o backend recalcula o total definitivo ao registrar.
+        // Exibir a taxa configurada como informação; a cobrança ocorre uma vez no fechamento da mesa.
         const serviceFee = platformFee;
-        const total = subtotal + serviceFee;
+        // Cada envio é uma comanda; a taxa não compõe o valor desta comanda.
+        const total = subtotal;
         console.log('[DEBUG] Subtotal:', subtotal, 'Total:', total, 'Itens:', cartItems);
         return { subtotal, serviceFee, platformFee: serviceFee, total, cartItems };
     }
@@ -1453,8 +1459,8 @@
         if (cartSummary) {
             cartSummary.innerHTML = `
                 <div class="cart-item"><div>Subtotal</div><div>R$ ${subtotal.toFixed(2).replace('.', ',')}</div></div>
-                <div class="cart-item"><div>Taxa da plataforma (por pedido)</div><div>${platformFeeReady ? `R$ ${serviceFee.toFixed(2).replace('.', ',')}` : 'Indisponível'}</div></div>
-                <div class="cart-item cart-total-bold"><div>Total</div><div>${platformFeeReady ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'A aguardar taxa'}</div></div>`;
+                <div class="cart-item"><div>Taxa da plataforma (uma vez no fechamento da mesa)</div><div>${platformFeeReady ? `R$ ${serviceFee.toFixed(2).replace('.', ',')}` : 'Consultada no fechamento'}</div></div>
+                <div class="cart-item cart-total-bold"><div>Total deste envio</div><div>R$ ${total.toFixed(2).replace('.', ',')}</div></div>`;
         }
         if (document.getElementById('payment').classList.contains('active')) {
             updatePixAmount();
@@ -1815,10 +1821,6 @@
     function sendOrder() {
         const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
         const { cartItems } = calculateCartTotal();
-        if (!platformFeeReady) {
-            alert('Não foi possível confirmar a taxa da plataforma. Atualize o cardápio antes de continuar.');
-            return;
-        }
         if (!customerData || !customerData.tableNumber) {
             playTripleBeep();
             showSection('registration');
@@ -1829,7 +1831,48 @@
             alert('Seu carrinho está vazio.');
             return;
         }
-        showPayment();
+        submitTableOrder();
+    }
+
+    async function submitTableOrder() {
+        const customerData = normalizeCustomerData(JSON.parse(localStorage.getItem('customerData') || 'null'));
+        const { cartItems } = calculateCartTotal();
+        if (!customerData?.tableNumber || !cartItems.length) return;
+        const button = document.querySelector('#cart button[onclick="sendOrder()"]');
+        if (button) { button.disabled = true; button.textContent = 'Enviando para a cozinha/balcão…'; }
+        try {
+            const response = await fetch('/api/cardapio/orders', {
+                method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+                body:JSON.stringify({
+                    storeId:window.cardapioStoreId||'main',customer:customerData,
+                    items:cartItems.map(item=>({id:item.id||item.productId,quantity:item.quantity})),
+                    observations:document.getElementById('observations')?.value||'',
+                    orderType:'table',tableAccount:true,paymentMethod:'cash'
+                })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error||'Não foi possível enviar a comanda.');
+            const order=result.order;
+            localStorage.setItem('currentCardapioOrderId',order.id);
+            saveUserOrder(order);
+            document.getElementById('orderIdDisplay').textContent=order.id;
+            updateOrderItemsStatus(order.items||[]);
+            if (window.ws && window.ws.readyState===WebSocket.OPEN) {
+                window.ws.send(JSON.stringify({type:'trackCardapioOrder',orderId:order.id}));
+            }
+            document.querySelectorAll('.menu-item .quantity').forEach(element=>element.textContent='0');
+            const observations=document.getElementById('observations');
+            if (observations) observations.value='';
+            updateCartDisplay();
+            document.getElementById('statusTitle').textContent='Pedido enviado para a cozinha/balcão';
+            document.getElementById('statusDescription').textContent='A comanda foi encaminhada ao setor responsável. Pode pedir mais itens enquanto permanece na mesa.';
+            showSection('status');
+            playTripleBeep();
+        } catch(error) {
+            alert(error.message||'Falha ao enviar o pedido.');
+        } finally {
+            if (button) { button.disabled=false; button.textContent='Enviar pedido para cozinha/balcão'; }
+        }
     }
 
     function updateOrderStatusDisplay(status) {

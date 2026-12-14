@@ -163,7 +163,7 @@ const ordersReady = (async () => {
       id: row.id, storeId: row.store_id,
       customer: { name: row.customer_name, phone: row.customer_phone, tableNumber: row.table_number },
       table: row.order_type === 'totem' ? 'Totem' : row.order_type === 'counter' ? 'Balcão' : row.order_type === 'delivery' ? 'Delivery' : 'Mesa ' + row.table_number,
-      orderType: row.order_type || 'table', observations: row.observations, deliveryFee: Number(row.delivery_fee_cents || 0) / 100, platformFee: Number(row.platform_fee_cents || 0) / 100, financial:{systemFee:Number(row.platform_fee_cents || 0)/100,customerAmount:(Number(row.subtotal_cents)+Number(row.delivery_fee_cents || 0))/100}, deliveryDetails: row.delivery_data || null,
+      orderType: row.order_type || 'table', tableAccount: row.delivery_data?.tableAccount === true, observations: row.observations, deliveryFee: Number(row.delivery_fee_cents || 0) / 100, platformFee: Number(row.platform_fee_cents || 0) / 100, financial:{systemFee:Number(row.platform_fee_cents || 0)/100,customerAmount:(Number(row.subtotal_cents)+Number(row.delivery_fee_cents || 0))/100}, deliveryDetails: row.delivery_data || null,
       items: grouped.get(row.id) || [],
       subtotal: Number(row.subtotal_cents) / 100, total: Number(row.total_cents) / 100,
       status: row.status, paymentMethod: row.payment_method,
@@ -209,6 +209,24 @@ orderEvents.on('order.created', ({ order, notifyKitchen }) => {
     if (['admin','waiter'].includes(client.role)) sendCardapioMessage(client, order.storeId, message);
     if (notifyKitchen && client.role === 'kitchen' && order.items.some(item => item.sector === 'kitchen')) sendCardapioMessage(client, order.storeId, message);
     if (notifyKitchen && client.role === 'counter' && order.items.some(item => item.sector === 'counter')) sendCardapioMessage(client, order.storeId, message);
+  });
+});
+
+orderEvents.on('order.tableAccountSettled', ({ storeId, tableNumber, paymentMethod, orders: settledOrders }) => {
+  (settledOrders || []).forEach(settled => {
+    const existing = orders.find(order => String(order.id) === String(settled.id));
+    if (!existing || existing.storeId !== storeId) return;
+    existing.paymentStatus = 'paid';
+    existing.paymentMethod = paymentMethod;
+    existing.subtotal = Number(settled.subtotal_cents) / 100;
+    existing.total = Number(settled.total_cents) / 100;
+    existing.platformFee = Number(settled.platform_fee_cents) / 100;
+    existing.financial = { ...(existing.financial || {}), systemFee:existing.platformFee, customerAmount:existing.subtotal };
+  });
+  clients.forEach(client => {
+    if (['admin','waiter'].includes(client.role)) {
+      sendCardapioMessage(client, storeId, {type:'tableAccountSettled',storeId,tableNumber,paymentMethod,orderIds:(settledOrders||[]).map(order=>order.id)});
+    }
   });
 });
 
@@ -391,11 +409,11 @@ wss.on('connection', async (ws, req) => {
           ordersToSend = orders.filter(order => order.storeId === ws.storeId);
         } else if (ws.role === 'kitchen') {
           // Kitchen staff only see orders with items for kitchen sector
-          ordersToSend = orders.filter(order => order.storeId === ws.storeId && ['paid','completed'].includes(String(order.paymentStatus || '').toLowerCase()) && order.items.some(item => item.sector === 'kitchen') &&
+          ordersToSend = orders.filter(order => order.storeId === ws.storeId && (['paid','completed'].includes(String(order.paymentStatus || '').toLowerCase()) || (order.orderType === 'table' && order.tableAccount === true && order.paymentStatus === 'awaiting_in_person')) && order.items.some(item => item.sector === 'kitchen') &&
               (order.status === 'pending' || order.status === 'preparing'));
         } else if (ws.role === 'counter') {
           // Counter staff only see orders with items for counter sector
-          ordersToSend = orders.filter(order => order.storeId === ws.storeId && ['paid','completed'].includes(String(order.paymentStatus || '').toLowerCase()) && order.items.some(item => item.sector === 'counter') &&
+          ordersToSend = orders.filter(order => order.storeId === ws.storeId && (['paid','completed'].includes(String(order.paymentStatus || '').toLowerCase()) || (order.orderType === 'table' && order.tableAccount === true && order.paymentStatus === 'awaiting_in_person')) && order.items.some(item => item.sector === 'counter') &&
               (order.status === 'pending' || order.status === 'preparing'));
         } else if (ws.role === 'waiter') {
           ordersToSend = orders.filter(order => order.storeId === ws.storeId && waiterCanHandleTable(ws, order.table));

@@ -887,7 +887,7 @@
                 <h3>Personalização & QR Code</h3>
                 <p>Gerencie a aparência do seu estabelecimento e o QR code do cardápio.</p>
                 
-                <p class="system-free-note">Sistema gratuito para o estabelecimento: não há cobrança por produto. A taxa do sistema é cobrada uma única vez por pedido, independentemente da quantidade de produtos, com valor definido pelo criador.</p>
+                <p class="system-free-note">A taxa da plataforma não é cobrada por produto. No cardápio de mesa, é somada uma única vez à conta total quando o caixa fecha a mesa; no delivery e no totem, segue a regra do respectivo pedido. O valor é definido pelo criador da plataforma.</p>
                 
                 <button class="btn btn-primary" onclick="openQrManagementWithAuth()" style="background: #3498db; color: white; border: none; padding: 15px 25px; border-radius: 8px; font-size: 1.2em; font-weight: bold; min-width: 200px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">⚙️ ACESSAR PERSONALIZAÇÃO</button>
                 <div class="url-display-box">
@@ -2356,7 +2356,12 @@
             }
             
             // Apply filters
-            const filteredOrders = filterOrders(orders);
+            const matchingOrders = filterOrders(orders);
+            const openTableOrders = (orders || []).filter(order => order.orderType === 'table' && order.tableAccount === true && order.paymentStatus === 'awaiting_in_person');
+            const openTableAccounts = new Set(openTableOrders.map(order => order.table));
+            const filteredOrders = matchingOrders.filter(order => !openTableAccounts.has(order.table) && !(order.tableAccount === true && order.paymentStatus !== 'awaiting_in_person'));
+            const visibleOrderIds = new Set(filteredOrders.map(order => String(order.id)));
+            openTableOrders.forEach(order => { if (!visibleOrderIds.has(String(order.id))) filteredOrders.push(order); });
             
             if (filteredOrders.length === 0) {
                 container.innerHTML = '<p>Nenhum pedido encontrado com os filtros aplicados.</p>';
@@ -2365,7 +2370,7 @@
             }
             
             // Update financial summary
-            updateFinancialSummary(filteredOrders);
+            updateFinancialSummary(matchingOrders);
             
             // Group orders by table AND combine items from same table
             const combinedOrdersByTable = {};
@@ -2397,6 +2402,7 @@
             let html = '';
             for (const table in combinedOrdersByTable) {
                 const combinedOrder = combinedOrdersByTable[table];
+                const hasOpenTableAccount = combinedOrder.orders.some(order => order.orderType === 'table' && order.tableAccount === true && order.paymentStatus === 'awaiting_in_person');
                 
                 // Calcular comissão automaticamente pelo valor fixo configurado
                 combinedOrder.waiterCommission = calculateWaiterCommission(table, combinedOrder.totalPrice);
@@ -2405,7 +2411,7 @@
                     <div class="orders-column" style="margin-bottom: 30px;">
                         <div class="column-header">
                             <h3>${table} - Pedidos Combinados</h3>
-                            <div>Total: R$ ${combinedOrder.totalPrice.toFixed(2).replace('.', ',')} | Itens: ${combinedOrder.totalItems}</div>
+                            <div>Subtotal das comandas: R$ ${combinedOrder.totalPrice.toFixed(2).replace('.', ',')} | Itens: ${combinedOrder.totalItems}<br><small>${hasOpenTableAccount ? 'Conta aberta exibida integralmente; os filtros não reduzem este subtotal. ' : ''}A taxa configurada será somada uma única vez no fechamento.</small></div>
                         </div>
                         <div class="order-card">
                             <div><strong>Clientes:</strong> ${combinedOrder.customerNames.join(', ')}</div>
@@ -2462,7 +2468,7 @@
                                 ${combinedOrder.waiterCommission > 0 ? `| Comissão fixa: R$ ${combinedOrder.waiterCommission.toFixed(2).replace('.', ',')}` : ''}
                             </div>
                             <div class="order-actions">
-                                <button class="btn btn-success" onclick="processTablePayment('${table}')">Processar Pagamento</button>
+                                ${hasOpenTableAccount ? `<button class="btn btn-success" onclick="processTablePayment('${table}')">Fechar conta da mesa</button>` : '<small>Sem conta aberta neste novo fluxo de comandas.</small>'}
                             </div>
                         </div>
                 `;
@@ -2622,9 +2628,47 @@
             alert('A confirmação de pagamento deve ser feita pelo fluxo autenticado do provedor. Nenhum status foi alterado.');
         }
 
-        // Pagamento combinado por mesa permanece pendente até confirmação autenticada.
-        function processTablePayment(table) {
-            alert('O pagamento da mesa não pode ser confirmado pelo navegador. Aguarde a confirmação autenticada do provedor ou do comerciante.');
+        // Consulta o total no backend e só fecha a conta após o caixa confirmar o recebimento.
+        async function processTablePayment(table) {
+            const tableNumber = String(table || '').replace(/^mesa\s*/i, '').trim();
+            const storeId = getCurrentMerchantStoreId();
+            if (!tableNumber || !storeId) {
+                alert('Não foi possível identificar a mesa ou a loja.');
+                return;
+            }
+            try {
+                const query = new URLSearchParams({tableNumber,storeId});
+                const previewResponse = await fetch('/api/cardapio/orders/table-bill?' + query.toString(), {credentials:'include',cache:'no-store'});
+                const preview = await previewResponse.json();
+                if (!previewResponse.ok || !preview.success || !preview.account?.orderCount) throw new Error(preview.error || 'Não há comandas abertas para esta mesa.');
+                const account = preview.account;
+                const methodChoice = prompt(`Conta da ${table}\nSubtotal: R$ ${Number(account.subtotal).toFixed(2).replace('.', ',')}\nTaxa da plataforma (uma vez): R$ ${Number(account.platformFee).toFixed(2).replace('.', ',')}\nTOTAL: R$ ${Number(account.total).toFixed(2).replace('.', ',')}\n\nForma recebida: digite dinheiro ou cartão.`);
+                if (methodChoice === null) return;
+                const normalized = methodChoice.trim().toLowerCase();
+                const paymentMethod = normalized === 'dinheiro' || normalized === 'cash' ? 'cash' : normalized === 'cartão' || normalized === 'cartao' || normalized === 'card' ? 'card' : null;
+                if (!paymentMethod) { alert('Informe dinheiro ou cartão.'); return; }
+                if (!confirm(`Confirma que recebeu R$ ${Number(account.total).toFixed(2).replace('.', ',')} e deseja fechar a conta da ${table}?`)) return;
+                const closeResponse = await fetch('/api/cardapio/orders/close-table', {
+                    method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({storeId,tableNumber,paymentMethod,expectedTotalCents:Math.round(Number(account.total)*100)})
+                });
+                const closed = await closeResponse.json();
+                if (!closeResponse.ok || !closed.success) throw new Error(closed.error || 'Não foi possível fechar a conta.');
+                const firstId = closed.account.orderIds[0];
+                (window.ordersData || []).forEach(order => {
+                    if (!closed.account.orderIds.includes(order.id)) return;
+                    order.paymentStatus = 'paid';
+                    order.paymentMethod = paymentMethod;
+                    if (order.id === firstId) {
+                        order.platformFee = closed.account.platformFee;
+                        order.total = Number(order.total || 0) + closed.account.platformFee;
+                    }
+                });
+                displayCombinedOrders(window.ordersData || []);
+                alert(`Conta fechada. Total recebido: R$ ${Number(closed.account.total).toFixed(2).replace('.', ',')}. A taxa de R$ ${Number(closed.account.platformFee).toFixed(2).replace('.', ',')} foi somada uma única vez.`);
+            } catch (error) {
+                alert(error.message || 'Erro ao fechar a conta.');
+            }
         }
 
         // Processar pagamento em dinheiro
