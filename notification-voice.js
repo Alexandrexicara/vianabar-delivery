@@ -6,6 +6,7 @@
 
   const NativeWebSocket = window.WebSocket;
   const seen = new Set();
+  const knownOrders = new Map();
   const queue = [];
   let playing = false;
   let enabled = false;
@@ -67,28 +68,62 @@
 
   function orderLocation(order) {
     const table = order?.tableNumber || order?.table || order?.mesa;
-    if (table) return 'da mesa ' + table;
+    if (table) {
+      let tableName = String(table).trim().replace(/^mesa\s*/i, '');
+      if (/^\d+$/.test(tableName)) tableName = String(Number(tableName));
+      return 'da mesa ' + tableName;
+    }
     if (order?.deliveryType === 'delivery' || order?.type === 'delivery') return 'da entrega';
     return '';
   }
 
-  function describe(data) {
-    const id = data.orderId || data.order?.id || data.order?.orderNumber || '';
-    const where = orderLocation(data.order);
+  function rememberOrder(order) {
+    if (!order || order.id == null) return;
+    const key = String(order.id);
+    knownOrders.set(key, { ...(knownOrders.get(key) || {}), ...order });
+    if (knownOrders.size > 500) knownOrders.delete(knownOrders.keys().next().value);
+  }
+
+  function describeItems(order) {
+    const items = Array.isArray(order?.items) ? order.items : [];
+    const phrases = items.map(item => {
+      let name = String(item?.name || item?.productName || item?.nome || '').replace(/\s+/g, ' ').trim();
+      // Fale apenas nomes de produto; códigos isolados nunca são tratados como produtos.
+      if (!name || (/^[A-Z0-9-]{8,}$/i.test(name) && /\d/.test(name))) return '';
+      const quantity = Math.max(1, Math.floor(Number(item?.quantity ?? item?.qty) || 1));
+      const category = String(item?.category || item?.categoria || item?.type || '').toLowerCase();
+      const lowerName = name.charAt(0).toLowerCase() + name.slice(1);
+      if (quantity > 1) return `${quantity} unidades de ${name}`;
+      if (/^cerveja\b/i.test(name)) return `uma ${lowerName}`;
+      if (/^porção\b/i.test(name)) return `a ${lowerName}`;
+      if (category.includes('porção')) return `a porção de ${name}`;
+      if (/^drink\b/i.test(name)) return `um ${lowerName}`;
+      return name;
+    }).filter(Boolean);
+    if (!phrases.length) return '';
+    if (phrases.length === 1) return phrases[0];
+    return phrases.slice(0, -1).join(', ') + ' e ' + phrases[phrases.length - 1];
+  }
+
+  function describe(data, order) {
+    const where = orderLocation(order);
+    const locationPhrase = where ? ' ' + where : '';
+    const items = describeItems(order);
+    const contents = items ? ': ' + items : '';
     switch (data.type) {
       case 'newOrder':
-        return 'Atenção. Chegou um novo pedido ' + (id ? 'número ' + id : '') + (where ? ', ' + where : '') + '.';
+        return 'Atenção. Chegou um novo pedido ' + (where || 'para atendimento') + contents + '.';
       case 'statusUpdate':
-        if (data.status === 'ready') return 'Atenção. O pedido ' + id + (where ? ', ' + where : '') + ' está pronto. Garçom, favor retirar.';
-        if (data.status === 'preparing') return 'O pedido ' + id + ' entrou em preparação.';
-        if (data.status === 'delivered') return 'O pedido ' + id + ' foi entregue.';
+        if (data.status === 'ready') return 'Atenção. O pedido' + locationPhrase + ' está pronto' + contents + '. Garçom, favor entregar.';
+        if (data.status === 'preparing') return 'O pedido' + locationPhrase + ' entrou em preparação' + contents + '.';
+        if (data.status === 'delivered') return 'O pedido' + locationPhrase + ' foi entregue.';
         return '';
       case 'notifyWaiterForDelivery':
-        return 'Atenção, garçom. O pedido ' + id + ' está pronto para entrega. Favor retirar.';
+        return 'Atenção, garçom. O pedido' + locationPhrase + ' está pronto para entrega' + contents + '. Favor retirar.';
       case 'callWaiter':
-        return 'Atenção. A mesa ' + (data.table || '') + ' está chamando o garçom.';
+        return 'Atenção. A ' + orderLocation({ table: data.table }).replace(/^da /, '') + ' está chamando o garçom.';
       case 'requestPayment':
-        return 'Atenção. A mesa ' + (data.table || '') + ' solicitou o fechamento da conta.';
+        return 'Atenção. A ' + orderLocation({ table: data.table }).replace(/^da /, '') + ' solicitou o fechamento da conta.';
       case 'incomingMessage':
       case 'staffMessage':
         return data.message ? 'Nova mensagem. ' + data.message : '';
@@ -148,7 +183,14 @@
   function handleMessage(event) {
     let data;
     try { data = JSON.parse(event.data); } catch (_) { return; }
-    const message = describe(data);
+    if (data.type === 'existingOrders' && Array.isArray(data.orders)) {
+      data.orders.forEach(rememberOrder);
+      return;
+    }
+    if (data.type === 'newOrder') rememberOrder(data.order);
+    const orderKey = data.orderId ?? data.order?.id;
+    const order = data.order || (orderKey != null ? knownOrders.get(String(orderKey)) : null);
+    const message = describe(data, order);
     if (!message) return;
     const id = [data.type, data.orderId || data.order?.id || data.table || '', data.status || '', data.timestamp || ''].join(':');
     if (seen.has(id)) return;
