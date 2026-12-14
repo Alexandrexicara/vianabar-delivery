@@ -51,6 +51,7 @@
     function showGate(message) {
         window.staffAccessEnabled = false;
         document.body.classList.add('staff-locked');
+        gate.style.display = 'flex';
         error.textContent = message || '';
         if (input) input.focus();
     }
@@ -75,6 +76,7 @@
             window.staffStoreId = session.storeId;
             window.staffAccessEnabled = true;
             error.textContent = '';
+            gate.style.display = 'none';
             document.body.classList.remove('staff-locked');
             const header = document.getElementById('establishmentHeader');
             if (header && !document.getElementById('staffLogoutButton')) {
